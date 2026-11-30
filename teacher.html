@@ -77,7 +77,7 @@ textarea,input.txt{font:inherit;padding:8px 12px;border:1.5px solid var(--line);
 .dot{width:10px;height:10px;border-radius:50%;display:inline-block;background:#bbb;flex:none}
 .dot.on{background:#2fbf63;box-shadow:0 0 6px #2fbf63}
 .stu{list-style:none;margin:0;padding:0;max-height:460px;overflow:auto}
-.stu li{display:grid;grid-template-columns:auto minmax(80px,auto) 1fr auto;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px dashed var(--line)}
+.stu li{display:grid;grid-template-columns:auto minmax(80px,auto) 1fr auto auto;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px dashed var(--line)}
 .stu li.off{opacity:.45}
 .stu .nm{font-weight:900}
 .stu .st{font-size:14px;color:var(--muted)}
@@ -92,6 +92,9 @@ textarea,input.txt{font:inherit;padding:8px 12px;border:1.5px solid var(--line);
 .room.lost{opacity:.55;border-style:dashed}
 .room .rh{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .room .rh b{font-size:20px}
+.room .rh .x{margin-left:auto}
+.room.away{border-color:#f0a35e;background:#fff8f1}
+.btn.xs{font-size:13px;padding:4px 9px;min-height:0;border-radius:9px}
 .room .rs{font-weight:700;font-size:15px}
 .room .tm{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:6px 8px;border-radius:10px;background:#faf9f5}
 .room .tm.turn{background:#e6eef8;outline:2px solid var(--accent2)}
@@ -408,7 +411,7 @@ textarea,input.txt{font:inherit;padding:8px 12px;border:1.5px solid var(--line);
 
 <script>
 'use strict';
-const APP_VER = 14;
+const APP_VER = 15;
 /* 🧭 둘러보기 모드(teacher.html?tour=1): Firebase에 연결하지 않고, 가상 학생 메시지로 화면을 채움. 이 브라우저의 저장 기록도 건드리지 않음 */
 const TOUR = new URLSearchParams(location.search).get('tour') === '1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -518,13 +521,15 @@ function onPresence(dev, on, info) {
     if (info) { if (info.name) st.name = String(info.name).slice(0, 10); if (info.status) st.status = info.status; if (info.ver) st.ver = info.ver; }
     if (on && !was) { st.last = Date.now(); st.conn.send(syncMsg()); sendBal(st); }
   }
-  const r = rooms.get(dev); if (r) r.lost = !on;
+  const r = rooms.get(dev); if (r && r.lost !== !on) { r.lost = !on; watchHost(r); }
   renderStudents(); renderRooms();
 }
 function onStudentMsg(dev, m) {
   if (!m || !m.t) return;
   if (m.t === 'hi') {
     const old = students.get(dev);
+    const hr = rooms.get(dev);   // 방장이 새로고침해서 방이 사라졌으면(경기 중) 방장 조 기권패
+    if (hr && !m.host && hr.code) { if (['roll', 'call', 'place'].includes(hr.phase)) hostForfeit(hr, '새로고침해서'); else rooms.delete(dev); }
     students.set(dev, { name: String(m.name || '학생').slice(0, 10), dev, conn: stuConn(dev), status: m.status || (old && old.status) || '', ver: m.ver, last: Date.now(), on: true });
     S.offline = S.offline.filter(x => x !== dev);
     students.get(dev).conn.send(syncMsg()); sendBal(students.get(dev));
@@ -563,7 +568,7 @@ const nm10 = v => String(v == null ? '' : v).slice(0, 10);
 function gotRoom(dev, st, m) {
   if (m.closed) { rooms.delete(dev); renderRooms(); return; }
   const seats = {};
-  SEATS.forEach(s => { const x = m.seats && m.seats[s]; seats[s] = x && x.name ? { name: nm10(x.name), on: x.on !== false } : null; });
+  SEATS.forEach(s => { const x = m.seats && m.seats[s]; seats[s] = x && x.name ? { name: nm10(x.name), on: x.on !== false, bet: Math.max(0, Math.min(999, x.bet | 0)) } : null; });
   const n0 = v => Math.max(0, v | 0);
   rooms.set(dev, {
     dev, host: st.name, code: /^\d{4}$/.test(m.code) ? m.code : '', mode: MODE[m.mode] ? m.mode : 'online',
@@ -574,9 +579,45 @@ function gotRoom(dev, st, m) {
     stones: { A: n0(m.stones && m.stones.A), B: n0(m.stones && m.stones.B) }, moves: n0(m.moves),
     turn: m.turn === 'B' ? 'B' : 'A', winner: ['A', 'B', 'draw'].includes(m.winner) ? m.winner : null,
     wins: { A: n0(m.wins && m.wins.A), B: n0(m.wins && m.wins.B), D: n0(m.wins && m.wins.D) }, round: n0(m.round),
+    gid: String(m.gid || '').slice(0, 60), away: Array.isArray(m.away) ? m.away.slice(0, 4).map(nm10) : [], voided: !!m.voided,
     t: Date.now(), lost: false
   });
   renderRooms();
+}
+/* ---------- 🔄 학생 초기화 · ✕ 방 닫기 (하던 판은 무효) ---------- */
+function resetStudent(dev) {
+  const st = students.get(dev); if (!st || !st.on) return;
+  if (!confirm(`${st.name} 학생 화면을 초기화할까요?\n학생 패드가 새로고침되고 수업에 자동으로 다시 들어가요. 하던 판은 무효(포인트 없음)예요.`)) return;
+  const r = rooms.get(dev); if (r) r.voided = true;   // 방장이었다면 기권패로 계산하지 않음
+  st.conn.send({ t: 'reset' });
+  toast(`${st.name} 학생 화면을 초기화했어요`);
+}
+function closeRoom(dev) {
+  const r = rooms.get(dev); if (!r) return;
+  if (!confirm(`${r.code ? '방 ' + r.code : r.host + ' 학생의 혼자 연습'}을 닫을까요?\n방에 있던 학생들은 처음 화면으로 돌아가요. 하던 판은 무효(포인트 없음)예요.`)) return;
+  r.voided = true;
+  const st = students.get(dev); if (st && st.on) st.conn.send({ t: 'closeRoom', code: r.code });
+  /* 방장 패드가 멈춰 있어도 닫히도록, 잠시 뒤 방 자료를 직접 지움 → 참가 학생들은 처음 화면으로 */
+  if (r.code && FBNet.ok && !TOUR) setTimeout(() => { FBNet.db.ref('omok/' + S.code + '/rooms/' + r.code).remove().catch(() => { }); }, 1500);
+  rooms.delete(dev); renderRooms(); toast('방을 닫았어요');
+}
+/* 방장이 경기 중에 끊기면(창 닫기·새로고침 등) 방이 사라지므로, 기다려도 안 돌아오면 이 화면이 방장 조 기권패로 기록 */
+const HOST_WAIT = 30000;
+function hostForfeit(r, why) {
+  if (!r || r.voided || r.done || !VS(r.mode) || !['roll', 'call', 'place'].includes(r.phase)) return;
+  r.done = true;
+  const players = [], hostSeat = SEATS.find(s => r.seats[s] && r.seats[s].name === r.host);
+  SEATS.forEach(s => { const x = r.seats[s]; if (x && !(r.cpuTeam && s[0] === r.cpuTeam) && !players.some(p => p.name === x.name)) players.push({ name: x.name, team: s[0], role: 'cp', calls: 0, ok: 0, bad: 0, bet: x.bet || 0 }); });
+  if (!hostSeat || players.length < 2) return;
+  addGame({ gid: r.gid || ('lost-' + r.code + '-' + r.round), mode: r.mode, n: r.n, winner: hostSeat[0] === 'A' ? 'B' : 'A', moves: r.moves, players, cpuTeam: null, dir: null, level: r.level, forfeit: [r.host] });
+  rooms.delete(r.dev); renderRooms();
+  toast(`방 ${r.code}: 방장 ${r.host} 학생이 ${why} 기권패로 기록했어요`);
+}
+function watchHost(r) {
+  clearTimeout(r.lostT);
+  if (!r.lost) return;
+  r.lostAt = Date.now();
+  r.lostT = setTimeout(() => { const x = rooms.get(r.dev); if (x === r && r.lost) hostForfeit(r, '돌아오지 않아'); }, HOST_WAIT);
 }
 function roomNames(r) {
   const s = new Set([r.host]);
@@ -600,7 +641,8 @@ function roomCard(r) {
   const need = SEATS.filter(s => !(r.cpuTeam && s[0] === r.cpuTeam) && !(r.mode === 'solo' && s === 'Ap') && !(r.mode === 'duo' && s[1] === 'p'));
   const sat = need.filter(s => r.seats[s]).length;
   let state = '';
-  if (r.lost) state = '⚠ 방장 연결 끊김';
+  if (r.lost) state = playing && VS(r.mode) ? `⚠ 방장 연결 끊김 — ${HOST_WAIT / 1000}초 안에 안 돌아오면 방장 조 기권패` : '⚠ 방장 연결 끊김';
+  else if (playing && r.away.length) state = `⏸ ${r.away.map(esc).join(', ')} 기다리는 중 (30초 안에 안 돌아오면 기권패)`;
   else if (r.phase === 'lobby') state = `대기실 · 앉은 사람 ${sat}/${need.length}`;
   else if (playing) state = `경기 중 · ${r.moves}수 · ${r.cpuTeam === r.turn ? '🤖 컴퓨터' : TEAM[r.turn]} 차례${r.phase === 'roll' ? ' (주사위)' : r.phase === 'place' ? ' (찍는 중)' : ''}`;
   else state = '끝남 · ' + (r.winner === 'draw' ? '무승부' : (r.cpuTeam === r.winner ? '🤖 컴퓨터' : TEAM[r.winner]) + ' 승');
@@ -615,8 +657,8 @@ function roomCard(r) {
     return `<div class="tm ${cls}"><span class="stone ${t === 'A' ? 'b' : 'w'}"></span><div class="nm"><b>${r.mode === 'duo' ? (t === 'A' ? '흑돌' : '백돌') : TEAM[t]}</b><br>${who}</div><div class="sc">${r.phase === 'lobby' ? '' : r.stones[t] + '<small>개 놓음</small>'}</div></div>`;
   };
   const games = r.wins.A + r.wins.B + r.wins.D;
-  return `<div class="room ${r.lost ? 'lost' : playing ? 'play' : r.phase === 'over' ? 'over' : ''}">
-    <div class="rh"><b>${r.code ? '방 ' + r.code : '혼자 연습'}</b><span class="badge blue">${MODE[r.mode]}</span><span class="badge">${LVN[r.level]} · ${r.n}목${r.luck === 'dice' ? ' · 🎲' : ''}</span>${games ? `<span class="badge">이 방 ${games}판 · 흑 ${r.wins.A} : 백 ${r.wins.B}${r.wins.D ? ` · 무 ${r.wins.D}` : ''}</span>` : ''}</div>
+  return `<div class="room ${r.lost ? 'lost' : playing && r.away.length ? 'away' : playing ? 'play' : r.phase === 'over' ? 'over' : ''}">
+    <div class="rh"><b>${r.code ? '방 ' + r.code : '혼자 연습'}</b><span class="badge blue">${MODE[r.mode]}</span><span class="badge">${LVN[r.level]} · ${r.n}목${r.luck === 'dice' ? ' · 🎲' : ''}</span>${games ? `<span class="badge">이 방 ${games}판 · 흑 ${r.wins.A} : 백 ${r.wins.B}${r.wins.D ? ` · 무 ${r.wins.D}` : ''}</span>` : ''}<button class="btn xs x" data-close="${esc(r.dev)}" title="학생들이 오도 가도 못할 때 방을 닫아요. 하던 판은 무효(포인트 없음)">✕ 방 닫기</button></div>
     <div class="rs">${state}</div>${team('A')}${team('B')}</div>`;
 }
 
@@ -641,7 +683,7 @@ function renderStudents() {
   let warn = false;
   $('#stuList').innerHTML = list.map(s => {
     const vbad = s.ver !== APP_VER; if (vbad && s.on) warn = true;
-    return `<li class="${s.on ? '' : 'off'}"><span class="dot ${s.on ? 'on' : ''}"></span><span class="nm">${esc(s.name)}</span><span class="st">${hands.has(s.name) ? '<span class="badge warn">✋ 손 들었어요</span> ' : ''}${s.on ? esc(s.status) : '끊김'}${vbad ? ' <span class="badge warn">새로고침 필요</span>' : ''}</span><span class="pt">${S.pt.on ? '💰 ' + bal(s.name) : ''}</span></li>`;
+    return `<li class="${s.on ? '' : 'off'}"><span class="dot ${s.on ? 'on' : ''}"></span><span class="nm">${esc(s.name)}</span><span class="st">${hands.has(s.name) ? '<span class="badge warn">✋ 손 들었어요</span> ' : ''}${s.on ? esc(s.status) : '끊김'}${vbad ? ' <span class="badge warn">새로고침 필요</span>' : ''}</span><span class="pt">${S.pt.on ? '💰 ' + bal(s.name) : ''}</span><span>${s.on ? `<button class="btn xs" data-reset="${esc(s.dev)}" title="화면이 멈춘 학생: 새로고침 후 수업에 자동으로 다시 들어가요. 하던 판은 무효">🔄 초기화</button>` : ''}</span></li>`;
   }).join('') || '<li class="sub" style="display:block">아직 들어온 학생이 없어요. 학생들에게 수업 코드를 알려 주세요.</li>';
   const n = onlineCount();
   $('#cnt').textContent = n; $('#stuCount').textContent = n + '명'; $('#pauseInfo').textContent = `연결된 학생 ${n}명`; $('#slCnt').textContent = n;
@@ -655,7 +697,9 @@ function renderStudents() {
 function addGame(m) {
   if (!m.gid || S.games.some(g => g.gid === m.gid)) return;
   const players = (m.players || []).slice(0, 4).map(p => ({ name: String(p.name).slice(0, 10), team: p.team === 'B' ? 'B' : 'A', role: ['c', 'p', 'cp'].includes(p.role) ? p.role : 'cp', calls: Math.max(0, p.calls | 0), ok: Math.max(0, p.ok | 0), bad: Math.max(0, p.bad | 0), bet: Math.max(0, Math.min(999, p.bet | 0)) }));
-  const g = { gid: String(m.gid), time: Date.now(), mode: MODE[m.mode] ? m.mode : 'online', n: m.n === 5 ? 5 : 4, winner: ['A', 'B', 'draw'].includes(m.winner) ? m.winner : 'draw', moves: m.moves | 0, players, cpuTeam: m.cpuTeam || null, dir: [0, 1, 2, 3].includes(m.dir) ? m.dir : null, level: ['low', 'mid', 'high'].includes(m.level) ? m.level : 'mid' };
+  const g = { gid: String(m.gid), time: Date.now(), mode: MODE[m.mode] ? m.mode : 'online', n: m.n === 5 ? 5 : 4, winner: ['A', 'B', 'draw'].includes(m.winner) ? m.winner : 'draw', moves: m.moves | 0, players, cpuTeam: m.cpuTeam || null, dir: [0, 1, 2, 3].includes(m.dir) ? m.dir : null, level: ['low', 'mid', 'high'].includes(m.level) ? m.level : 'mid',
+    forfeit: Array.isArray(m.forfeit) ? m.forfeit.slice(0, 4).map(n => String(n).slice(0, 10)).filter(n => players.some(p => p.name === n)) : null };
+  if (g.forfeit && !g.forfeit.length) g.forfeit = null;
   S.games.push(g);
   awardGame(g);
   save(); renderStudents(); renderPoints(); renderRooms();
@@ -678,7 +722,7 @@ function renderRecords() {
   const today = todayStr(Date.now());
   const gs = S.games.filter(g => range === 'all' || todayStr(g.time) === today).slice().reverse();
   $('#gameCount').textContent = gs.length + '경기';
-  $('#gameBody').innerHTML = gs.map(g => `<tr><td>${new Date(g.time).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${MODE[g.mode]}</td><td>${g.n}목</td><td>${teamNames(g, 'A')}</td><td>${teamNames(g, 'B')}</td><td>${g.winner === 'draw' ? '무승부' : TEAM[g.winner] + ' 승'}</td><td class="num">${g.moves}</td><td class="sub">${g.pts ? Object.entries(g.pts).map(([n, d]) => esc(n) + ' ' + (d > 0 ? '+' : '') + d).join(', ') + (g.stake ? ` (베팅 ${g.stake})` : '') + (g.over ? ' · 연속 제한' : '') : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">기록이 없어요.</td></tr>';
+  $('#gameBody').innerHTML = gs.map(g => `<tr><td>${new Date(g.time).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</td><td>${MODE[g.mode]}</td><td>${g.n}목</td><td>${teamNames(g, 'A')}</td><td>${teamNames(g, 'B')}</td><td>${g.winner === 'draw' ? '무승부' : TEAM[g.winner] + ' 승'}${g.forfeit ? ` <span class="badge warn">${esc(g.forfeit.join(', '))} 기권</span>` : ''}</td><td class="num">${g.moves}</td><td class="sub">${g.pts ? Object.entries(g.pts).map(([n, d]) => esc(n) + ' ' + (d > 0 ? '+' : '') + d).join(', ') + (g.stake ? ` (베팅 ${g.stake})` : '') + (g.over ? ' · 연속 제한' : '') : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="sub">기록이 없어요.</td></tr>';
 }
 function csv(rows) { return '﻿' + rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\r\n'); }
 function download(name, text, type) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/csv' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
@@ -687,7 +731,7 @@ const stamp = () => new Date().toISOString().slice(0, 10);
 /* ---------- 포인트 (장부는 이 화면이 원본) ---------- */
 const PT_FIELDS = [
   ['start', '처음 지급', 0, 1000], ['max', '💰 서로 베팅: 한 판 최대', 0, 500], ['streak', '💰 같은 사람들 연속 몇 판까지 베팅', 1, 20],
-  ['refill', '🪙 충전 문제: 이 점수 이하일 때 보임', 0, 1000], ['earn', '🪙 충전 문제 1개 맞히면', 0, 500]
+  ['refill', '🪙 충전 문제: 이 점수 미만일 때 보임', 0, 1000], ['earn', '🪙 충전 문제 1개 맞히면', 0, 500]
 ];
 const publicPt = () => ({ on: S.pt.on, max: S.pt.max, streak: S.pt.streak, refill: S.pt.refill, earn: S.pt.earn });
 function bal(name) { if (!(name in S.bal)) S.bal[name] = S.pt.start; return S.bal[name]; }
@@ -711,16 +755,25 @@ function awardGame(g) {
   let over = false;
   names.forEach(n => { const r = S.run[n]; S.run[n] = (r && r.k === key) ? { k: key, n: r.n + 1 } : { k: key, n: 1 }; if (S.run[n].n > P.streak) over = true; });
   g.over = over;
-  const W = g.players.filter(p => p.team === g.winner), L = g.players.filter(p => p.team !== g.winner);
+  const W = g.players.filter(p => p.team === g.winner);
+  /* 기권패: 나간 학생만 냄(남은 짝은 그대로). 나간 학생이 이긴 쪽 한 사람마다 판돈만큼 */
+  const L = g.forfeit ? g.players.filter(p => p.team !== g.winner && g.forfeit.includes(p.name)) : g.players.filter(p => p.team !== g.winner);
   const stake = Math.max(0, Math.min(P.max, ...g.players.map(p => Math.min(Math.max(0, p.bet | 0), bal(p.name)))));
   g.stake = 0; g.pts = {};
   let why;
   if (over) why = `같은 사람들과 ${S.run[names[0]].n}판째라 연습 경기 (포인트 없음)`;
   else if (g.winner === 'draw') why = '비겨서 포인트 그대로';
   else if (!stake) why = '0점을 고른 사람이 있어 연습 경기 (포인트 없음)';
-  else if (!W.length || W.length !== L.length) why = '인원이 맞지 않아 포인트 없음';
+  else if (!W.length || !L.length || (!g.forfeit && W.length !== L.length)) why = '인원이 맞지 않아 포인트 없음';
   if (why) { names.forEach(n => { g.pts[n] = 0; notify(n, 0, why); }); return; }
   g.stake = stake;
+  if (g.forfeit) {
+    const pay = Math.round(stake * W.length / L.length);
+    W.forEach(p => { const d = addPts(p.name, stake, `베팅 ${stake}점 · 상대 기권승`) || 0; g.pts[p.name] = d; notify(p.name, d, `베팅 ${stake}점 · 상대가 돌아오지 않아 이겼어요`); });
+    L.forEach(p => { const d = addPts(p.name, -pay, `베팅 ${stake}점 · 기권패`) || 0; g.pts[p.name] = d; notify(p.name, d, `베팅 ${stake}점 · 경기 중에 나가서 기권패`); });
+    g.players.filter(p => p.team !== g.winner && !L.includes(p)).forEach(p => { g.pts[p.name] = 0; notify(p.name, 0, '짝이 나가서 졌지만 포인트는 그대로예요'); });
+    return;
+  }
   W.forEach(p => { const d = addPts(p.name, stake, `베팅 ${stake}점 · 이김`) || 0; g.pts[p.name] = d; notify(p.name, d, `베팅 ${stake}점 · 이겼어요`); });
   L.forEach(p => { const d = addPts(p.name, -stake, `베팅 ${stake}점 · 짐`) || 0; g.pts[p.name] = d; notify(p.name, d, `베팅 ${stake}점 · 졌어요`); });
 }
@@ -731,7 +784,7 @@ function handDone(name) { hands.delete(name); devsOf(name).forEach(st => st.conn
 const earnQ = {};   // name -> {id, answer, explain, t}  (이 화면이 문제를 만들고 답을 가지고 있다가 채점)
 function earnReq(st) {
   if (!S.pt.on || !S.pt.earn) return st.conn.send({ t: 'earnNo', msg: '지금은 충전 문제를 쓸 수 없어요.' });
-  if (bal(st.name) > S.pt.refill) return st.conn.send({ t: 'earnNo', msg: `포인트가 ${S.pt.refill}점 이하일 때만 풀 수 있어요.` });
+  if (bal(st.name) >= S.pt.refill) return st.conn.send({ t: 'earnNo', msg: `포인트가 ${S.pt.refill}점 미만일 때만 풀 수 있어요.` });
   const old = earnQ[st.name];
   if (old && Date.now() - old.t < 4000) return st.conn.send({ t: 'earnNo', msg: '조금만 천천히! 4초 뒤에 다시 눌러 주세요.' });
   const q = CoordKit.makeQuiz('');
@@ -745,7 +798,7 @@ function earnAns(st, m) {
   const ok = m.a === e.answer;
   const d = ok ? (addPts(st.name, S.pt.earn, '충전 문제 정답') || 0) : 0;
   save(); renderPoints(); renderStudents();
-  devsOf(st.name).forEach(x => x.conn.send({ t: 'earnRes', id: m.id, ok, answer: e.answer, explain: e.explain, d, bal: bal(st.name), more: bal(st.name) <= S.pt.refill }));
+  devsOf(st.name).forEach(x => x.conn.send({ t: 'earnRes', id: m.id, ok, answer: e.answer, explain: e.explain, d, bal: bal(st.name), more: bal(st.name) < S.pt.refill }));
 }
 function todayDelta(name) { const t = todayStr(Date.now()); return S.ptLog.filter(l => l.name === name && todayStr(l.time) === t).reduce((a, l) => a + l.d, 0); }
 function ptNames() { const set = new Set(Object.keys(S.bal)); for (const s of students.values()) set.add(s.name); S.games.forEach(g => g.players.forEach(p => set.add(p.name))); return [...set]; }
@@ -1066,6 +1119,8 @@ function bind() {
     const r = addPts(n, d, '선생님 조정'); save(); renderPoints(); renderStudents(); renderRooms(); notify(n, r || 0, '선생님 조정');
   });
   $('#handList').addEventListener('click', e => { const b = e.target.closest('[data-hand]'); if (b) handDone(b.dataset.hand); });
+  $('#stuList').addEventListener('click', e => { const b = e.target.closest('[data-reset]'); if (b) resetStudent(b.dataset.reset); });
+  $('#roomList').addEventListener('click', e => { const b = e.target.closest('[data-close]'); if (b) closeRoom(b.dataset.close); });
   $('#helpList').addEventListener('click', e => { const b = e.target.closest('[data-helped]'); if (!b) return; S.helped[b.dataset.helped] = Date.now(); save(); renderHelp(); });
   $('#btnBigPts').onclick = () => { bigPts = true; renderBigPts(); };
   $('#bigPts').onclick = () => { bigPts = false; renderBigPts(); };
@@ -1207,8 +1262,8 @@ function tourTeacher() {
     { el: '#btnPauseMini', title: '위쪽 줄은 어느 탭에서나', html: '<b>✋ 멈추기</b>, <b>📽 수업 슬라이드</b>, <b>📐 굵은 선</b>은 어느 탭에 있든 바로 누를 수 있어요.', pad: 6 },
     { el: '#btnSlides', title: '📽 수업 슬라이드', html: '표지 → 학습목표 → 접속 안내(QR) → 사분면 → <b>x축 위의 점은?(학생 의견 받기)</b> → 점의 좌표 읽기 → 점 찍기 → 게임 방법 순서예요. ← → 키나 프레젠터로 넘기고, 그림은 한 단계씩 나타나요. 글은 ✏로 고칠 수 있어요.' },
     { el: '#homeHands', skipMissing: true, title: '✋ 손든 학생', html: '학생이 패드에서 <b>✋ 도와주세요</b>를 누르면 여기와 <b>🙋 도울 학생</b> 탭에 손든 순서대로 떠요.' },
-    { el: '#secRooms', title: '🎮 게임 방 현황', html: '방마다 방식·단계·몇 목, 조별 학생과 역할, <b>놓은 돌 수와 누구 차례인지</b>가 바로바로 바뀌어요. 방에 들어가지 않은 학생도 아래에 따로 보여요. (3721 방은 몇 초마다 한 수씩 진행돼요)' },
-    { el: () => $('#stuList').closest('.card'), title: '접속한 학생', html: '들어온 학생과 지금 보고 있는 화면(처음 화면, 대기실, 경기 중 …)이 보여요. 학생 패드의 버전이 다르면 <b>새로고침 필요</b> 표시가 떠요.' },
+    { el: '#secRooms', title: '🎮 게임 방 현황', html: '방마다 방식·단계·몇 목, 조별 학생과 역할, <b>놓은 돌 수와 누구 차례인지</b>가 바로바로 바뀌어요. 방에 들어가지 않은 학생도 아래에 따로 보여요. 학생들이 오도 가도 못하면 <b>✕ 방 닫기</b>로 방을 닫아요(그 판은 무효). (3721 방은 몇 초마다 한 수씩 진행돼요)' },
+    { el: () => $('#stuList').closest('.card'), title: '접속한 학생', html: '들어온 학생과 지금 보고 있는 화면(처음 화면, 대기실, 경기 중 …)이 보여요. 학생 패드의 버전이 다르면 <b>새로고침 필요</b> 표시가 떠요. 화면이 멈춘 학생은 <b>🔄 초기화</b>로 다시 들어오게 할 수 있어요.' },
     { el: () => $('#recBody').closest('.card'), title: '학생별 점수 · 전적', html: '포인트 순위, 대전 승·패·무, 컴퓨터전, <b>찍기 정확도</b>를 한 표에서 봐요. 📺 순위 크게 보기로 프로젝터에 띄울 수 있어요.' },
     { el: '#secHelp', before: tab('help'), title: '🙋 도울 학생', html: '말한 좌표와 다르게 찍은 실수를 <b>유형별</b>(x·y를 바꿈, x 부호 반대, 한 칸 어긋남 …)로 모아요. 오늘 3번 이상 틀린 학생이 위에 뜨고, 도와준 뒤 [✓ 도왔어요]를 누르면 내려가요.' },
     { el: '#secQuiz', before: tab('quiz'), title: '📝 좌표 퀴즈', html: '점의 좌표 읽기, 좌표로 점 찾기, 어느 사분면? 문제를 만들어 <b>학생 전체에게 내고</b>, 답 분포를 본 뒤 정답을 공개해요. 📺 화면 띄우기는 이름 없이 크게 보여 줘요.' },

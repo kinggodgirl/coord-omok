@@ -102,6 +102,7 @@ label.f{display:grid;gap:6px;font-weight:700}
 #btnRoll{animation:wiggle 1.6s ease-in-out infinite}
 @keyframes wiggle{0%,80%,100%{transform:rotate(0)}85%{transform:rotate(-3deg)}90%{transform:rotate(3deg)}95%{transform:rotate(-2deg)}}
 .note{font-size:15px;color:var(--muted)}
+#awayBar{background:#fff1e6;border:2px solid #f0a35e;border-radius:16px;padding:12px 14px;font-size:17px;font-weight:700;line-height:1.5}
 .trial{background:#eef6ff;border:2px solid #9cc3ee;border-radius:18px;padding:16px 18px;display:grid;gap:10px}
 .trial .tt{font-size:20px;font-weight:900}
 .trial .row{display:flex;flex-wrap:wrap;gap:8px}
@@ -232,6 +233,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
       <div class="row"><button class="btn sm" id="btnTourHome2">📖 화면 안내</button><a class="btn sm" href="teacher.html?tour=1" target="_blank" style="text-decoration:none">🧭 교사 화면 둘러보기</a><button class="btn sm" id="btnTrialEnd">체험 끝내기</button></div>
     </div>
     <div id="homeClass" class="menu">
+      <button class="btn acc hidden" id="btnBackRoom">↩ 방으로 돌아가기</button>
       <div class="mkrow"><button class="btn pri" id="btnCreate">👥 2:2 방 만들기 (4명)</button><button class="btn pri" id="btnDuo">🤺 1:1 방 만들기 (2명)</button></div>
       <div class="note hidden" id="lockNote"></div>
       <div class="joinrow"><input id="inRoom" class="txt" inputmode="numeric" maxlength="4" placeholder="방 코드 4자리"><button class="btn" id="btnJoinRoom">방 들어가기</button></div>
@@ -254,6 +256,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
         <li id="ruleLuck" class="hidden"></li>
         <li id="ruleDuo"><b>🤺 1:1 대전</b>: 두 사람이 번갈아 판에서 <b>점</b>을 누르고 그 점의 <b>좌표</b>를 골라요. 좌표가 맞아야 돌이 놓이고, 틀리면 차례를 잃어요.</li>
         <li id="ruleLv"></li>
+        <li id="ruleLeave"><b>경기 중에 나가면</b> 30초 안에 같은 방으로 돌아와야 해요. 돌아오지 않으면 <b>기권패</b>예요(포인트를 걸었다면 잃어요).</li>
         <li id="ruleAlt"><b>번갈아 부르기</b>: 우리 조 차례가 끝날 때마다 말하는 사람과 찍는 사람이 서로 바뀌어요.</li>
       </ol>
       <div class="note" style="margin-top:8px">📖 <span id="glossChips"></span></div>
@@ -286,6 +289,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
     <div id="diceStage" class="hidden"><div class="dthrow"><div class="dshadow"></div><div class="dspin"><div id="cube"></div></div></div><div id="diceLabel"></div></div>
   </div>
   <div id="panel">
+    <div id="awayBar" class="hidden"></div>
     <div id="coach" class="hidden"></div>
     <div class="box">
       <div id="turnBar"></div>
@@ -327,7 +331,8 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
 
 <script>
 'use strict';
-const APP_VER = 14, R = 5;
+const APP_VER = 15, R = 5;
+const AWAY_MS = 30000;   // 경기 중 나간(끊긴) 학생을 기다리는 시간. 지나면 기권패
 const TRIAL_CODE = '0000';   // 체험용 수업 코드: 선생님 화면 없이 들어가 보기 ('' 로 바꾸면 체험 기능을 끔)
 const qs = new URLSearchParams(location.search);
 const DEMO = qs.get('demo') === '1';
@@ -435,8 +440,8 @@ function endTrial() {
 }
 /* ---------- 🚪 로그아웃: 방에서 나가고 수업 연결을 끊은 뒤 이름 넣는 화면으로 (수업 코드는 남겨 둠) ---------- */
 function logout() {
-  const inRoom = room && room.kind !== 'local' && ['call', 'place', 'roll'].includes(curPhase());
-  if (!confirm('로그아웃할까요?' + (inRoom ? '\n경기 중인 방에서도 나가요.' : '') + (ST.trial ? '' : '\n(포인트와 기록은 선생님 화면에 그대로 남아요)'))) return;
+  const w = leaveWarn();
+  if (!confirm('로그아웃할까요?' + (w ? '\n' + w : '') + (ST.trial ? '' : '\n(포인트와 기록은 선생님 화면에 그대로 남아요)'))) return;
   if (Tour.active) Tour.stop();
   if (ST.hand) setHand(false);
   if (room) leaveRoom(true);
@@ -446,7 +451,7 @@ function logout() {
   ['resOv', 'quizOv', 'askOv', 'earnOv', 'pauseOv', 'lockOv', 'glossOv'].forEach(id => $('#' + id).classList.add('hidden'));
   Object.assign(ST, { trial: false, classOk: false, code: '', status: '', paused: false, quiz: null, ask: null, earn: null, earnWait: false, pt: null, bal: null, hand: false });
   everConnected = false; UI.lastPts = null; roomSig = '';
-  myName = ''; try { localStorage.removeItem('cgName'); } catch (e) { }
+  myName = ''; forgetRoom(); try { localStorage.removeItem('cgName'); } catch (e) { }
   DEV = 'd' + Math.random().toString(36).slice(2, 10); try { sessionStorage.cgDev = DEV; } catch (e) { }   // 다음 학생은 새 기기로 보이게
   $('#inName').value = ''; $('#inCode').value = wasTrial ? '' : (localStorage.cgCode || '');
   $('#diag').classList.add('hidden'); $('#btnJoinClass').disabled = false; $('#btnJoinClass').textContent = '수업 들어가기';
@@ -469,7 +474,7 @@ function openClass() {
 function classUp() {
   setDiag(3, 'ok', ''); ST.classOk = true; everConnected = true; hdr();
   clearTimeout(lockT); clearTimeout(diagT); $('#lockOv').classList.add('hidden');
-  hub.send({ t: 'hi', name: myName, dev: DEV, status: ST.status || '처음 화면', ver: APP_VER });
+  hub.send({ t: 'hi', name: myName, dev: DEV, status: ST.status || '처음 화면', ver: APP_VER, host: room && room.kind === 'host' ? room.code : null });
   if (ST.hand) hub.send({ t: 'hand', on: true });
   if (!$('#scr-join').classList.contains('hidden')) goHome(); else refreshHome();
 }
@@ -505,6 +510,8 @@ function onTeacher(m) {
     case 'askReveal': revealAsk(m); break;
     case 'askClose': closeAsk(); break;
     case 'home': if (room) leaveRoom(true); goHome(); toast('선생님이 처음 화면으로 모았어요'); break;
+    case 'reset': teacherReset(); break;
+    case 'closeRoom': if (room && room.kind !== 'client' && (!m.code || m.code === room.code)) { leaveRoom(true, 'teacher'); goHome(); toast('선생님이 방을 닫았어요', true, 3000); } break;
     case 'pt': setPt(m.pt); break;
     case 'points': gotPoints(m); break;
     case 'earnQ': openEarn(m); break;
@@ -512,6 +519,14 @@ function onTeacher(m) {
     case 'handOff': setHand(false, true); break;
     case 'earnNo': ST.earnWait = false; refreshHome(); toast(m.msg || '지금은 풀 수 없어요', true); break;
   }
+}
+/* 🔄 선생님이 초기화: 방에서 나가고(이 판은 무효) 화면을 새로 불러온 뒤 수업에 자동으로 다시 들어감 */
+function teacherReset() {
+  try { if (room) leaveRoom(true, 'teacher'); } catch (e) { }
+  forgetRoom();
+  try { sessionStorage.cgAutoJoin = '1'; } catch (e) { }
+  toast('선생님이 화면을 초기화해요…', false, 1500);
+  setTimeout(() => location.reload(), 700);
 }
 function applySettings(s) {
   if (!s) return;
@@ -581,6 +596,7 @@ function refreshHome() {
   $('#hello').textContent = DEMO ? '시연 모드' : (myName ? myName + ', 반가워요!' : '반가워요!');
   $('#homeClass').classList.toggle('hidden', DEMO);
   $('#homeTrial').classList.toggle('hidden', !ST.trial);
+  drawBackRoom();
   $('#btnTourHome').classList.toggle('hidden', DEMO);
   if (ST.trial) $('#hello').textContent = (myName ? myName + ', ' : '') + '체험해 볼까요?';
   $('#homeDemo').classList.toggle('hidden', !DEMO);
@@ -598,11 +614,11 @@ function refreshHome() {
   $('#btnSolo').classList.toggle('hidden', !DEMO && (!ST.settings.solo || !ok));
   const P = ST.pt, pon = ptOn() && !DEMO && ST.bal != null;
   $('#homePts').classList.toggle('hidden', !pon);
-  if (pon) $('#homePts').innerHTML = `💰 내 포인트 <b>${ST.bal}</b>점<div class="note" style="margin-top:4px">대전(2:2·1:1) 대기실에서 걸 점수를 골라요(한 판 최대 ${P.max}점). 고른 점수 중 가장 작은 점수로, 진 쪽이 이긴 쪽에게 줘요. 같은 사람들끼리 ${P.streak}판 넘게 연속이면 포인트 없는 연습 경기 · 포인트가 ${P.refill}점 이하면 충전 문제(+${P.earn}점)</div>`;
-  const canEarn = pon && P.earn > 0 && ST.bal <= P.refill;
+  if (pon) $('#homePts').innerHTML = `💰 내 포인트 <b>${ST.bal}</b>점<div class="note" style="margin-top:4px">대전(2:2·1:1) 대기실에서 걸 점수를 골라요(한 판 최대 ${P.max}점). 고른 점수 중 가장 작은 점수로, 진 쪽이 이긴 쪽에게 줘요. 같은 사람들끼리 ${P.streak}판 넘게 연속이면 포인트 없는 연습 경기 · 포인트가 ${P.refill}점 미만이면 충전 문제(+${P.earn}점)</div>`;
+  const canEarn = pon && P.earn > 0 && ST.bal < P.refill;
   $('#btnEarn').classList.toggle('hidden', !canEarn);
   $('#btnEarn').disabled = !ok || !!ST.earnWait || !!ST.earn;
-  if (canEarn) $('#btnEarn').textContent = `🪙 좌표 문제 풀고 포인트 받기 (+${P.earn}점, ${P.refill}점 이하일 때)`;
+  if (canEarn) $('#btnEarn').textContent = `🪙 좌표 문제 풀고 포인트 받기 (+${P.earn}점, ${P.refill}점 미만일 때)`;
   $('#ruleN').textContent = ST.settings.n;
   $('#ruleP').textContent = ST.settings.penalty ? '차례를 잃어요' : '다시 찍어요';
   $('#ruleAlt').innerHTML = ST.settings.alt ? '<b>번갈아 부르기</b>: 우리 조 차례가 끝날 때마다 말하는 사람과 찍는 사람이 서로 바뀌어요.' : '한 판이 끝나면 조 안에서 말하는 사람과 찍는 사람이 바뀌어요.';
@@ -632,7 +648,8 @@ function mkEngine(o) {
     level: lvOf(), luck: ST.settings.luck === 'dice' && lvOf() !== 'low' ? 'dice' : 'none', zone: 'free', die: null,
     code: o.code || '', mode: o.mode, n: o.n || 4, penalty: o.penalty !== false, alt: ST.settings.alt !== false, showCall: ST.settings.showCall !== false, cpuTeam: o.cpuTeam || null, autoPlace: !!o.autoPlace, duo: !!o.duo,
     seats: { Ac: null, Ap: null, Bc: null, Bp: null }, members: [], board: {}, turn: 'A', first: 'A', phase: 'lobby',
-    secret: null, log: [], stats: {}, winner: null, line: null, ev: null, round: 0, moves: 0, last: null, gid: null, reported: false
+    secret: null, log: [], stats: {}, winner: null, line: null, ev: null, round: 0, moves: 0, last: null, gid: null, reported: false,
+    away: [], forfeit: null, voided: null
   };
 }
 const inR = (x, y) => Number.isInteger(x) && Number.isInteger(y) && Math.abs(x) <= R && Math.abs(y) <= R;
@@ -641,7 +658,7 @@ function requiredSeats(E) { return SEATS.filter(s => !(E.cpuTeam && s[0] === E.c
 function ready(E) { return requiredSeats(E).every(s => E.seats[s] && E.seats[s].on); }
 function seatsOf(E, dev) { return SEATS.filter(s => E.seats[s] && E.seats[s].dev === dev); }
 function eStart(E) {
-  Object.assign(E, { board: {}, log: [], phase: 'call', turn: E.first, secret: null, winner: null, line: null, ev: null, moves: 0, last: null, reported: false });
+  Object.assign(E, { board: {}, log: [], phase: 'call', turn: E.first, secret: null, winner: null, line: null, ev: null, moves: 0, last: null, reported: false, away: [], forfeit: null, voided: null });
   startTurn(E);
   E.round++; E.gid = (E.code || 'L') + '-' + Date.now().toString(36) + '-' + E.round + '-' + DEV.slice(1, 5);
   E.stats = {}; SEATS.forEach(s => { if (E.seats[s] && humanTeam(E, s[0])) pst(E, s).bet = betV(E.seats[s].bet); });
@@ -773,7 +790,8 @@ function viewFor(E, mine) {
     mode: E.mode, code: E.code, n: E.n, penalty: E.penalty, alt: E.alt, showCall: E.showCall, cpuTeam: E.cpuTeam, autoPlace: E.autoPlace, duo: E.duo, seats: E.seats, members: E.members,
     board: E.board, turn: E.turn, phase: E.phase, log: E.log.slice(-60), stats: E.stats, winner: E.winner, line: E.line, ev: E.ev,
     round: E.round, moves: E.moves, last: E.last,
-    luck: E.luck, zone: E.zone, die: E.die, level: E.level, gid: E.gid
+    luck: E.luck, zone: E.zone, die: E.die, level: E.level, gid: E.gid,
+    away: (E.away || []).map(a => ({ name: a.name, team: a.team, left: Math.max(0, a.until - Date.now()) })), forfeit: E.forfeit, voided: E.voided
   };
   const placing = E.phase === 'place';
   if (placing && mine.includes(E.turn + 'c') && !mine.includes(E.turn + 'p')) v.secret = E.secret;
@@ -788,6 +806,7 @@ function hostAct(dev, a) {
   const E = room.E, mine = seatsOf(E, dev);
   const mem = room.members ? room.members.get(dev) : { name: myName };
   if (!mem) return;
+  if (E.away && E.away.length && ['call', 'roll', 'place', 'read', 'again'].includes(a.t)) { update(); return; }   // 나간 학생을 기다리는 동안은 멈춤
   switch (a.t) {
     case 'sit': {
       if (!requiredSeats(E).includes(a.seat)) break;
@@ -796,7 +815,7 @@ function hostAct(dev, a) {
         if (cur && cur.dev !== dev) break;
         mine.forEach(s => (E.seats[s] = null));
         E.seats[a.seat] = { name: mem.name, dev, on: true, bet: betV(a.bet) };
-      } else if (cur && !cur.on && !mine.length) {
+      } else if (cur && !cur.on && !mine.length && cur.name === mem.name) {   // 경기 중 빈자리는 원래 그 학생만
         E.seats[a.seat] = { name: mem.name, dev, on: true, bet: cur.bet || 0 };
       }
       break;
@@ -843,7 +862,7 @@ function update() {
 function reportResult(E) {
   if (DEMO || E.mode === 'demo') return;
   const players = Object.values(E.stats).map(p => ({ name: p.name, team: p.team, role: p.calls && (p.ok + p.bad) ? 'cp' : (p.calls ? 'c' : 'p'), calls: p.calls, ok: p.ok, bad: p.bad, bet: p.bet || 0 }));
-  sendT({ t: 'result', gid: E.gid, mode: E.mode, n: E.n, winner: E.winner, moves: E.moves, players, cpuTeam: E.cpuTeam, dir: E.line ? lineDir(E.line) : null, level: E.level });
+  sendT({ t: 'result', gid: E.gid, mode: E.mode, n: E.n, winner: E.winner, moves: E.moves, players, cpuTeam: E.cpuTeam, dir: E.line ? lineDir(E.line) : null, level: E.level, forfeit: E.forfeit || null });
 }
 
 /* 방: omok/{수업 코드}/rooms/{방 코드}/… — 방장 기기가 hub를 차지하고 게임 엔진을 돌림 */
@@ -863,7 +882,16 @@ function createRoom(mode) {
     if (!ok) { room = null; createRoom(mode); return; }          // 이미 쓰는 방 코드 → 다른 코드로
     r.net = FBNet.hub(roomPath(code), {
       onMsg: (dev, m) => onMemberMsg(r, dev, m),
-      onPresence: (dev, on) => { if (room !== r || on || dev === DEV) return; const mm = r.members.get(dev); if (mm && mm.on) dropMember(r, dev); }
+      onPresence: (dev, on) => {
+        if (room !== r || dev === DEV) return;
+        const mm = r.members.get(dev); if (!mm) return;
+        if (!on) { if (mm.on) dropMember(r, dev, 'lost'); return; }
+        if (!mm.on && r.E.phase !== 'lobby') {   // 잠깐 끊겼다가 돌아옴 → 이어서
+          mm.on = true; mm.conn = memberConn(r, dev);
+          SEATS.forEach(s => { const x = r.E.seats[s]; if (x && x.dev === dev) x.on = true; });
+          markBack(r, dev, mm.name); update();
+        }
+      }
     });
     r.offConn = FBNet.onConnected(on => { if (on && room === r) FBNet.claim(roomPath(code) + '/hub', DEV); });   // 잠깐 끊겼다 돌아오면 방 표시 다시 세우기
     r.ready = true; $('#lbMsg').textContent = ''; update();
@@ -873,20 +901,70 @@ function memberConn(r, dev) { return { send: m => { if (!r.net) return; if (m.t 
 function onMemberMsg(r, dev, m) {
   if (room !== r || !m) return;
   if (m.t === 'join') {
-    const exist = r.members.get(dev);
+    const E = r.E, name = String(m.name || '학생').slice(0, 10);
+    let exist = r.members.get(dev);
+    if (!exist && E.phase !== 'lobby') {
+      /* 경기가 시작된 방: 원래 이 방에 있던 학생(같은 이름)만 다시 들어올 수 있음. 다른 기기로 돌아와도 자리를 이어받음 */
+      const old = [...r.members.values()].find(x => x.name === name && !x.on && x.dev !== DEV);
+      if (!old) { memberConn(r, dev).send({ t: 'full', msg: '경기 중인 방이라 들어갈 수 없어요' }); return; }
+      r.members.delete(old.dev);
+      SEATS.forEach(s => { const x = E.seats[s]; if (x && x.dev === old.dev) x.dev = dev; });
+      (E.away || []).forEach(a => { if (a.dev === old.dev) a.dev = dev; });
+      exist = old;
+    }
     const online = [...r.members.values()].filter(x => x.on).length;
     if (!exist && online >= r.cap) { memberConn(r, dev).send({ t: 'full' }); return; }
-    const name = String(m.name || '학생').slice(0, 10);
     r.members.set(dev, { name, dev, conn: memberConn(r, dev), on: true });
-    SEATS.forEach(s => { const x = r.E.seats[s]; if (x && x.dev === dev) { x.on = true; x.name = name; } });
+    SEATS.forEach(s => { const x = E.seats[s]; if (x && x.dev === dev) { x.on = true; x.name = name; } });
+    markBack(r, dev, name);
     update();
   } else if (m.t === 'act') { const mm = r.members.get(dev); if (mm && mm.on) hostAct(dev, m.a); }
-  else if (m.t === 'leave') dropMember(r, dev);
+  else if (m.t === 'leave') dropMember(r, dev, m.why === 'teacher' ? 'teacher' : 'leave');
 }
-function dropMember(r, dev) {
+const playingP = E => ['roll', 'call', 'place'].includes(E.phase);
+const VSM = m => m === 'online' || m === 'duo';
+function markBack(r, dev, name) {
+  const E = r.E, i = (E.away || []).findIndex(a => a.dev === dev);
+  if (i < 0) return;
+  E.away.splice(i, 1); E.ev = { id: rid(), kind: 'back', name }; armAway(r);
+}
+function armAway(r) {
+  clearTimeout(r.awayT);
+  const E = r.E; if (!E.away || !E.away.length) return;
+  const next = Math.min(...E.away.map(a => a.until));
+  r.awayT = setTimeout(() => { if (room === r) checkAway(r); }, Math.max(200, next - Date.now() + 50));
+}
+/* 기다리는 시간이 지나면: 그 학생의 조가 기권패. 포인트는 나간 학생만 냄(교사 화면이 forfeit 명단으로 계산) */
+function checkAway(r) {
+  const E = r.E;
+  if (!E.away.length || !playingP(E)) { E.away = []; return; }
+  const gone = E.away.filter(a => Date.now() >= a.until);
+  if (!gone.length) { armAway(r); return; }
+  const team = gone[0].team, names = E.away.filter(a => a.team === team).map(a => a.name);
+  Object.assign(E, { away: [], phase: 'over', winner: other(team), line: null, forfeit: names, secret: null });
+  E.ev = { id: rid(), kind: 'forfeit', names };
+  update();
+}
+/* 선생님이 초기화·방 닫기를 해서 끝난 판: 기록·포인트 없음 */
+function voidGame(E, name) {
+  Object.assign(E, { away: [], phase: 'over', winner: null, line: null, voided: name || '선생님', reported: true, secret: null });
+  E.ev = { id: rid(), kind: 'void', name };
+}
+function dropMember(r, dev, why) {
   const E = r.E, mm = r.members.get(dev); if (!mm || dev === DEV) return;
   if (E.phase === 'lobby') { r.members.delete(dev); SEATS.forEach(s => { if (E.seats[s] && E.seats[s].dev === dev) E.seats[s] = null; }); }
-  else { mm.on = false; mm.conn = null; SEATS.forEach(s => { if (E.seats[s] && E.seats[s].dev === dev) E.seats[s].on = false; }); E.ev = { id: rid(), kind: 'left', name: mm.name }; }
+  else {
+    if (!mm.on && why !== 'teacher') return;
+    mm.on = false; mm.conn = null;
+    const seats = SEATS.filter(s => E.seats[s] && E.seats[s].dev === dev);
+    seats.forEach(s => { E.seats[s].on = false; });
+    if (why === 'teacher' && playingP(E)) voidGame(E, mm.name);
+    else if (seats.length && playingP(E) && VSM(E.mode)) {
+      if (!E.away.some(a => a.dev === dev)) E.away.push({ dev, name: mm.name, team: seats[0][0], until: Date.now() + AWAY_MS });
+      E.ev = { id: rid(), kind: 'away', name: mm.name, why: why || 'lost' };
+      armAway(r);
+    } else E.ev = { id: rid(), kind: 'left', name: mm.name };
+  }
   update();
 }
 function joinRoom(code) {
@@ -903,13 +981,13 @@ function joinRoom(code) {
     let seen = false;
     r.conn = FBNet.client(roomPath(code), DEV, {
       info: { name: myName }, presence: 'remove',
-      onView: m => { if (room !== r || !m || m.t !== 'state') return; clearTimeout(to); r.view = m.s; r.mine = m.mine || []; $('#lbMsg').textContent = ''; render(); },
+      onView: m => { if (room !== r || !m || m.t !== 'state') return; clearTimeout(to); r.view = m.s; r.mine = m.mine || []; $('#lbMsg').textContent = ''; keepRoom(code, m.s); render(); },
       onMsg: m => {
         if (room !== r || !m) return;
-        if (m.t === 'full') { clearTimeout(to); gone('방이 가득 찼어요'); }
-        else if (m.t === 'closed') gone('방장이 방을 닫았어요');
+        if (m.t === 'full') { clearTimeout(to); forgetRoom(); gone(m.msg || '방이 가득 찼어요'); }
+        else if (m.t === 'closed') { forgetRoom(); gone(m.why === 'teacher' ? '선생님이 방을 닫았어요' : m.forfeit ? '방장이 나가서 방장 조의 기권패로 끝났어요' : '방장이 방을 닫았어요'); }
       },
-      onHub: ex2 => { if (ex2) { seen = true; return; } if (seen && !r.leaving) gone('방장과 연결이 끊겼어요'); },
+      onHub: ex2 => { if (ex2) { seen = true; return; } if (seen && !r.leaving) { forgetRoom(); gone('방장과 연결이 끊겼어요'); } },
       onState: ok => { if (ok && room === r) setTimeout(() => { if (room === r && r.conn) r.conn.send({ t: 'join', name: myName, dev: DEV, ver: APP_VER }); }, 0); }
     });
   });
@@ -926,32 +1004,68 @@ let roomSig = '';
 function sendRoom(force) {
   if (!room || room.kind === 'client' || DEMO || room.mode === 'demo' || !ST.classOk) return;
   const E = room.E, seats = {}, stones = { A: 0, B: 0 };
-  SEATS.forEach(s => { const x = E.seats[s]; seats[s] = x ? { name: x.name, on: x.on !== false } : null; });
+  SEATS.forEach(s => { const x = E.seats[s]; seats[s] = x ? { name: x.name, on: x.on !== false, bet: betV(x.bet) } : null; });
   Object.values(E.board).forEach(t => { if (t in stones) stones[t]++; });
-  const m = { t: 'room', code: room.code || '', mode: E.mode, phase: E.phase, n: E.n, level: E.level, luck: E.luck, seats, cpuTeam: E.cpuTeam, members: (E.members || []).map(x => ({ name: x.name, on: x.on })), stones, moves: E.moves, turn: E.turn, winner: E.winner, wins: E.wins || null, round: E.round };
+  const m = { t: 'room', code: room.code || '', mode: E.mode, phase: E.phase, n: E.n, level: E.level, luck: E.luck, seats, cpuTeam: E.cpuTeam, members: (E.members || []).map(x => ({ name: x.name, on: x.on })), stones, moves: E.moves, turn: E.turn, winner: E.winner, wins: E.wins || null, round: E.round, gid: E.gid || '', away: (E.away || []).map(x => x.name), forfeit: E.forfeit || null, voided: !!E.voided };
   const sig = JSON.stringify(m);
   if (!force && sig === roomSig) return;
   roomSig = sig; sendT(m);
 }
-function leaveRoom(silent) {
+function leaveRoom(silent, why) {
   if (!room) return;
+  let forfeit = false;
+  if (room.kind === 'host' && playingP(room.E)) {
+    const E = room.E, mine = seatsOf(E, DEV);
+    if (why === 'teacher') { voidGame(E, myName); update(); }
+    else if (VSM(E.mode) && mine.length) {   // 방장이 경기 중에 나가면 방이 닫히므로 바로 기권패
+      Object.assign(E, { away: [], phase: 'over', winner: other(mine[0][0]), line: null, forfeit: [myName], secret: null });
+      E.ev = { id: rid(), kind: 'forfeit', names: [myName] }; forfeit = true; update();
+    }
+  }
+  if (room.kind === 'client') { if (why === 'teacher' || !playingP(room.view || {})) forgetRoom(); else keepRoom(room.code, room.view, true); }
   if (room.kind !== 'client') { sendT({ t: 'room', closed: true }); roomSig = ''; }
-  const r = room; room = null; r.leaving = true; clearTimeout(r.cpuT);
-  if (r.kind === 'client' && r.conn) { r.conn.send({ t: 'leave' }); setTimeout(() => r.conn.close(), 250); }
+  const r = room; room = null; r.leaving = true; clearTimeout(r.cpuT); clearTimeout(r.awayT);
+  if (r.kind === 'client' && r.conn) { r.conn.send({ t: 'leave', why: why || '' }); setTimeout(() => r.conn.close(), 250); }
   if (r.kind === 'host') {
-    for (const m of r.members.values()) if (m.conn) m.conn.send({ t: 'closed' });
+    for (const m of r.members.values()) if (m.conn) m.conn.send({ t: 'closed', why: why || '', forfeit });
     if (r.offConn) r.offConn();
     setTimeout(() => { FBNet.release(roomPath(r.code) + '/hub'); if (r.net) { r.net.close(); r.net.base.remove().catch(() => { }); } }, 500);
   }
   hideResult(); UI.resultFor = null;
   if (!silent) goHome();
 }
+/* 경기 중에 나갈 때 알려 줄 말 (없으면 '') */
+function leaveWarn() {
+  if (!room || room.kind === 'local') return '';
+  const v = curView(); if (!v || !playingP(v)) return '';
+  if (!VSM(v.mode)) return '경기 중이에요.';
+  const bet = betOn(v) ? ' 걸어 둔 포인트를 잃을 수 있어요.' : '';
+  return room.kind === 'host' ? '방장이 나가면 방이 닫히고 우리 조가 기권패로 처리돼요.' + bet
+    : `지금 나가면 ${AWAY_MS / 1000}초 안에 같은 방으로 돌아오지 않을 때 기권패로 처리돼요.` + bet;
+}
 function confirmLeave() {
-  const ph = curPhase();
-  if (room && room.kind !== 'local' && (ph === 'call' || ph === 'place')) {
-    if (!confirm('경기 중이에요. 정말 나갈까요?')) return;
-  }
+  const w = leaveWarn();
+  if (w && !confirm(w + '\n정말 나갈까요?')) return;
   leaveRoom();
+}
+/* ↩ 경기 중에 나간(새로고침·끊김 포함) 방으로 돌아가기: 수업 코드와 방 코드를 잠깐 기억 */
+function keepRoom(code, v, now) {
+  if (!v || !playingP(v)) { if (v && (v.phase === 'over' || v.phase === 'lobby')) forgetRoom(); return; }
+  const old = ST.lastRoomAt || 0;
+  if (!now && Date.now() - old < 3000) return;
+  ST.lastRoomAt = Date.now();
+  try { localStorage.cgLastRoom = JSON.stringify({ code, cls: ST.code, name: myName, at: Date.now() }); } catch (e) { }
+}
+function forgetRoom() { try { localStorage.removeItem('cgLastRoom'); } catch (e) { } }
+function lastRoom() {
+  try { const x = JSON.parse(localStorage.cgLastRoom || 'null'); if (x && x.cls === ST.code && x.name === myName && Date.now() - x.at < AWAY_MS + 5000) return x; } catch (e) { }
+  return null;
+}
+function drawBackRoom() {
+  const b = $('#btnBackRoom'); if (!b) return;
+  const x = !room && ST.classOk ? lastRoom() : null;
+  b.classList.toggle('hidden', !x);
+  if (x) b.textContent = `↩ 방 ${x.code}로 돌아가기 (${Math.max(0, Math.ceil((x.at + AWAY_MS - Date.now()) / 1000))}초 안에)`;
 }
 function curPhase() { if (!room) return null; return room.kind === 'client' ? (room.view && room.view.phase) : room.E.phase; }
 
@@ -1056,6 +1170,8 @@ function renderGame(v, mine) {
       if (mineMiss) sendT({ t: 'miss', id: String(v.ev.id), said: v.ev.said, tapped: v.ev.tapped, kind: v.ev.read ? 'read' : 'plot' });
       setTimeout(() => { if (room) render(); }, mineMiss ? 6100 : 3900);
     } else if (v.ev.kind === 'left') toast(`${v.ev.name}의 연결이 끊겼어요. 다시 들어오면 이어서 해요.`, true, 3500);
+    else if (v.ev.kind === 'away') toast(`${v.ev.name} 학생이 ${v.ev.why === 'leave' ? '나갔어요' : '연결이 끊겼어요'}. ${AWAY_MS / 1000}초 안에 돌아오지 않으면 기권패예요.`, true, 3500);
+    else if (v.ev.kind === 'back') toast(`${v.ev.name} 학생이 돌아왔어요. 이어서 해요!`, false, 2500);
     else if (v.ev.kind === 'put') UI.popId = v.ev.id;
     else if (v.ev.kind === 'roll') playRoll(v.ev);
   }
@@ -1074,7 +1190,7 @@ function renderGame(v, mine) {
   const readMode = !!v.duo && v.phase === 'call' && iCall && !cpuTurn;
   let instr = '', showCall = false, showPlace = false;
   const over = v.phase === 'over';
-  if (over) instr = v.winner === 'draw' ? '판이 가득 찼어요. 무승부!' : `${TEAM[v.winner]}가 ${v.n}개를 한 줄로 놓았어요!`;
+  if (over) instr = v.voided ? '선생님이 이 판을 멈췄어요. 무효예요.' : v.forfeit && v.forfeit.length ? `🏳 ${v.forfeit.join(', ')} 학생이 돌아오지 않아 ${TEAM[v.winner]}가 이겼어요.` : v.winner === 'draw' ? '판이 가득 찼어요. 무승부!' : `${TEAM[v.winner]}가 ${v.n}개를 한 줄로 놓았어요!`;
   else if (rolling()) instr = `🎲 ${TEAM[t]}의 주사위가 굴러가는 중…`;
   else if (cpuTurn) instr = v.phase === 'roll' ? '🤖 컴퓨터가 주사위를 굴리는 중…' : '🤖 컴퓨터가 생각하는 중…';
   else if (v.phase === 'roll') {
@@ -1091,7 +1207,7 @@ function renderGame(v, mine) {
     else if (iCall && v.secret) instr = `이제 짝에게 <b>말로만</b> 알려 주세요.<div class="say m">${P(v.secret.x, v.secret.y)}</div>손가락으로 가리키면 반칙!`;
     else instr = `${TEAM[t]} 차례 — 말하는 좌표를 같이 들어 보세요!`;
   }
-  $('#turnBar').innerHTML = over ? (v.winner === 'draw' ? '무승부' : `${stoneHTML(v.winner)} ${TEAM[v.winner]} 승리!`) : `${stoneHTML(t)} ${TEAM[t]} 차례 <span style="font-weight:400;font-size:16px;color:var(--muted)">· ${({ roll: '주사위', call: '좌표 고르기', place: '점 찍기' })[v.phase] || ''}</span>`;
+  $('#turnBar').innerHTML = over ? (v.voided ? '무효' : v.winner === 'draw' ? '무승부' : `${stoneHTML(v.winner)} ${TEAM[v.winner]} 승리!`) : `${stoneHTML(t)} ${TEAM[t]} 차례 <span style="font-weight:400;font-size:16px;color:var(--muted)">· ${({ roll: '주사위', call: '좌표 고르기', place: '점 찍기' })[v.phase] || ''}</span>`;
   renderLuck(v, mine, iCall, cpuTurn, over);
   $('#instr').innerHTML = instr;
   // 좌표 고르기
@@ -1150,12 +1266,28 @@ function renderGame(v, mine) {
     ? `<div>${stoneHTML(l.team)} ${P(l.x, l.y)}</div>`
     : l.read ? `<div class="bad">${stoneHTML(l.team)} ✗ 점 ${P(l.x, l.y)}을 ${P(l.tx, l.ty)}로 읽음</div>` : `<div class="bad">${stoneHTML(l.team)} ✗ ${P(l.x, l.y)}을 ${P(l.tx, l.ty)}에 찍음</div>`).join('') || '<div style="color:var(--muted);font-family:Noto Sans KR">아직 없어요</div>';
   drawDyn(v, mine);
+  drawAway(v);
   // 결과
   if (over && UI.resultFor !== v.round) {
     UI.resultFor = v.round;
     setTimeout(() => { const pv = curView(); if (pv && pv.phase === 'over' && pv.round === v.round) showResult(pv, curMine()); }, 1300);
   }
   if (!over) hideResult();
+}
+/* ⏸ 나간 학생을 기다리는 동안 남은 시간 표시 */
+function drawAway(v) {
+  const list = (v && v.phase !== 'over' && v.away) || [];
+  const sig = list.map(a => a.name + a.left).join('|');
+  if (sig !== UI.awaySig) { UI.awaySig = sig; UI.awayAt = Date.now(); UI.away = list; }
+  tickAway();
+}
+function tickAway() {
+  const el = $('#awayBar'); if (!el) return;
+  const list = room ? (UI.away || []) : [];
+  el.classList.toggle('hidden', !list.length);
+  if (!list.length) return;
+  el.innerHTML = '⏸ 잠깐 멈춤 — ' + list.map(a => `<b>${esc(a.name)}</b>(${TEAM[a.team]}) ${Math.max(0, Math.ceil((a.left - (Date.now() - UI.awayAt)) / 1000))}초`).join(', ')
+    + '<br><span style="font-weight:400;font-size:15px">이 시간 안에 같은 방으로 돌아오지 않으면 그 학생의 기권패예요.</span>';
 }
 /* ----- 3D 주사위 굴리기 (결과는 방장 기기가 정하고, 화면마다 그 눈에서 멈추도록 굴림) ----- */
 const DIE_ROT = { 1: [0, 0], 2: [0, -90], 3: [-90, 0], 4: [90, 0], 5: [0, 90], 6: [0, 180] };
@@ -1250,6 +1382,12 @@ function svgPoint(e) { const s = $('#board'), p = s.createSVGPoint(); p.x = e.cl
 function showResult(v, mine) {
   const myTeam = mine.length ? mine[0][0] : null;
   let h = '';
+  if (v.voided) {
+    h = `<h2>이 판은 무효예요</h2><p class="sub" style="font-size:18px">선생님이 ${esc(v.voided)} 화면을 초기화하거나 방을 닫아서 끝났어요. 포인트와 기록은 바뀌지 않아요.</p>`;
+    $('#resCard').innerHTML = h + '<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" id="resHome">처음 화면으로</button></div>';
+    $('#resHome').onclick = () => leaveRoom(); $('#resOv').classList.remove('hidden'); return;
+  }
+  if (v.forfeit && v.forfeit.length) h += `<p class="warn" style="font-size:18px;margin:0 0 6px">🏳 ${v.forfeit.map(esc).join(', ')} 학생이 돌아오지 않아 기권패예요.</p>`;
   if (v.winner === 'draw') h += '<h2>무승부!</h2>';
   else h += `<h2>${stoneHTML(v.winner)} ${TEAM[v.winner]} 승리!</h2>` + (myTeam && myTeam === v.winner && v.mode !== 'demo' ? (setTimeout(confetti, 50), '') : '') + (myTeam ? `<p class="sub" style="font-size:18px">${myTeam === v.winner ? '축하해요! 🎉' : '아쉬워요. 역할을 바꿔서 다시 도전!'}</p>` : '');
   if (v.line) {
@@ -1444,6 +1582,8 @@ function bind() {
   $('#btnTrialEnd').onclick = endTrial;
   $('#btnLogout').onclick = logout;
   $('#btnLogout2').onclick = logout;
+  $('#btnBackRoom').onclick = () => { const x = lastRoom(); if (x) joinRoom(x.code); else drawBackRoom(); };
+  setInterval(() => { tickAway(); if (!$('#scr-home').classList.contains('hidden')) drawBackRoom(); }, 1000);
   $('#btnTourHome').onclick = tourHome; $('#btnTourHome2').onclick = tourHome;
   $('#btnTourGame').onclick = tourGame;
   window.addEventListener('beforeunload', e => { if (room && room.kind !== 'local') { e.preventDefault(); e.returnValue = ''; } });
@@ -1457,6 +1597,8 @@ function bind() {
   $('#inCode').value = qs.get('c') || localStorage.cgCode || '';
   if (TRIAL_CODE && (!qs.get('c') || qs.get('c') === TRIAL_CODE)) $('#trialHint').classList.remove('hidden');   // 수업 주소(?c=코드)로 들어온 학생에게는 안 보임
   hdr(); show('join');
+  let auto = false; try { auto = sessionStorage.cgAutoJoin === '1'; sessionStorage.removeItem('cgAutoJoin'); } catch (e) { }
+  if (auto && myName && /^\d{4}$/.test($('#inCode').value)) { $('#inCode').value = localStorage.cgCode || $('#inCode').value; joinClass(); }   // 선생님이 초기화한 뒤 자동으로 다시 들어감
 })();
 </script>
 </body>
