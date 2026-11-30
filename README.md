@@ -94,7 +94,9 @@
 - `tour.js`: 화면 안내 말풍선 (학생·교사 화면 공용)
 - `fbnet.js`: Firebase 위에서 '연결'을 흉내 내는 작은 도구 (교사 화면·방장이 hub를 차지, 학생은 up으로 보내고 dm·down·view로 받음)
 - 데이터 위치: `omok/{수업 코드}/…` (교사 연결), `omok/{수업 코드}/rooms/{방 코드}/…` (학생 대전 방)
-- 설정값: `firebase-config.js` / 데이터베이스 규칙에 `omok`이 들어 있어야 합니다.
+- 설정값: `firebase-config.js` / 데이터베이스 규칙에 `omok`이 들어 있어야 합니다. 규칙 파일: `database.rules.json` (Firebase 콘솔 → Realtime Database → 규칙에 통째로 붙여 넣고 게시)
+- ⚠ 같은 Firebase 프로젝트(daicheong-math)를 「단원 마무리」(`classes`, daicheongmath26-1)와 주사위 게임(`dice`, dice-bet)도 씁니다. 세 저장소의 `database.rules.json`은 똑같이 유지하세요. 한 앱의 옛 규칙만 붙여 넣으면 다른 앱 규칙이 지워져요(2026-11-30에 `omok`이 빠져 교사 연결이 안 된 적이 있어요).
+- 내 Firebase로 포크해서 쓰는 선생님은 `database.rules.json`에서 `omok` 부분만 있으면 돼요.
 - 교사 화면을 닫거나 새로고침해도 학생끼리 하던 경기는 계속되고, 교사 화면이 다시 열리면 학생 연결이 자동으로 이어집니다.
 
 ## 수정할 때
