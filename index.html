@@ -11,6 +11,7 @@
 <script src="firebase-config.js"></script>
 <script src="fbnet.js"></script>
 <script src="problems.js"></script>
+<script src="tour.js"></script>
 <style>
 :root{--ink:#16181c;--paper:#f7f5f0;--card:#fff;--line:#dcd8cf;--muted:#6d6a64;--accent:#d2452f;--accent2:#1f4e8c;--ok:#1d7a46;--r:16px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -101,6 +102,12 @@ label.f{display:grid;gap:6px;font-weight:700}
 #btnRoll{animation:wiggle 1.6s ease-in-out infinite}
 @keyframes wiggle{0%,80%,100%{transform:rotate(0)}85%{transform:rotate(-3deg)}90%{transform:rotate(3deg)}95%{transform:rotate(-2deg)}}
 .note{font-size:15px;color:var(--muted)}
+.trial{background:#eef6ff;border:2px solid #9cc3ee;border-radius:18px;padding:16px 18px;display:grid;gap:10px}
+.trial .tt{font-size:20px;font-weight:900}
+.trial .row{display:flex;flex-wrap:wrap;gap:8px}
+.trialhint{margin-top:14px;text-align:center;font-size:15px;color:var(--muted);line-height:1.6}
+.trialhint b{color:var(--ink,#16181c)}
+#hdrTrial{background:#2f6fc0;color:#fff;border-radius:999px;padding:3px 10px;font-size:14px;font-weight:900}
 .note b{color:var(--ink)}
 #instr .called{margin-top:10px;border:2px solid var(--accent2);border-radius:14px;padding:6px 10px;text-align:center}
 #instr .called span{font-size:15px;font-weight:700;color:var(--accent2)}
@@ -191,7 +198,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
 <div id="verBar" class="hidden">새 버전이 있어요. 화면을 새로고침해 주세요. <button class="btn sm" onclick="location.reload()">새로고침</button></div>
 <header>
   <h1>좌표평면 오목</h1><span class="sp"></span>
-  <div id="hdrInfo"><button class="btn hidden" id="btnHand" title="선생님께 도움 요청">✋ 도와주세요</button><span id="hdrPts" class="hidden"></span><span id="hdrName"></span><span id="hdrRoom"></span><span class="dot" id="hdrDot" title="수업 연결"></span></div>
+  <div id="hdrInfo"><button class="btn hidden" id="btnHand" title="선생님께 도움 요청">✋ 도와주세요</button><span id="hdrPts" class="hidden"></span><span id="hdrTrial" class="hidden">🧪 체험</span><span id="hdrName"></span><span id="hdrRoom"></span><span class="dot" id="hdrDot" title="수업 연결"></span></div>
 </header>
 
 <!-- 수업 들어가기 -->
@@ -210,6 +217,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
         <div id="diagMsg" class="warn" style="text-align:left"></div>
       </div>
     </div>
+    <div class="trialhint hidden" id="trialHint">처음 써 보시는 선생님은 수업 코드에 <b>0000</b>을 넣으면<br>선생님 화면 없이 바로 체험해 볼 수 있어요. · <a href="teacher.html?tour=1" target="_blank">🧭 교사 화면 둘러보기</a></div>
   </div>
 </section>
 
@@ -217,6 +225,12 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
 <section id="scr-home" class="screen hidden">
   <div class="wrap">
     <p class="title" id="hello">반가워요!</p>
+    <div id="homeTrial" class="trial hidden">
+      <div class="tt">🧪 체험 모드 <span class="note">(수업 코드 0000)</span></div>
+      <div style="font-size:16px;line-height:1.55">선생님 화면 없이 써 보는 모드예요. 기록과 포인트는 남지 않아요.<br>혼자라면 <b>1인 2역</b>으로 말하는 사람과 찍는 사람을 모두 해 보세요. 여러 명이 0000으로 들어오면 아래 <b>2:2 · 1:1 방</b>에서 실제로 대전할 수 있어요.</div>
+      <button class="btn acc" id="btnTrialDemo">🎬 1인 2역으로 한 판 해 보기 (코치 안내)</button>
+      <div class="row"><button class="btn sm" id="btnTourHome2">📖 화면 안내</button><a class="btn sm" href="teacher.html?tour=1" target="_blank" style="text-decoration:none">🧭 교사 화면 둘러보기</a><button class="btn sm" id="btnTrialEnd">체험 끝내기</button></div>
+    </div>
     <div id="homeClass" class="menu">
       <div class="mkrow"><button class="btn pri" id="btnCreate">👥 2:2 방 만들기 (4명)</button><button class="btn pri" id="btnDuo">🤺 1:1 방 만들기 (2명)</button></div>
       <div class="note hidden" id="lockNote"></div>
@@ -244,7 +258,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
       </ol>
       <div class="note" style="margin-top:8px">📖 <span id="glossChips"></span></div>
     </div>
-    <div style="text-align:center"><button class="link" id="btnSolo">🤖 혼자 연습하기 (좌표만 골라서 컴퓨터와 대결)</button></div>
+    <div style="text-align:center"><button class="link" id="btnSolo">🤖 혼자 연습하기 (좌표만 골라서 컴퓨터와 대결)</button><button class="link" id="btnTourHome">📖 화면 안내</button></div>
   </div>
 </section>
 
@@ -292,7 +306,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
     </div>
     <div class="box"><div style="font-weight:900;margin-bottom:6px" id="goal"></div><div class="players" id="players"></div></div>
     <div class="box"><div style="font-weight:900;margin-bottom:6px">놓은 자리</div><div id="log" class="m"></div></div>
-    <div class="row"><button class="btn sm" id="btnLeave2">나가기</button></div>
+    <div class="row"><button class="btn sm" id="btnLeave2">나가기</button><button class="btn sm" id="btnTourGame">❓ 화면 안내</button></div>
   </div>
 </section>
 
@@ -313,7 +327,8 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
 
 <script>
 'use strict';
-const APP_VER = 12, R = 5;
+const APP_VER = 13, R = 5;
+const TRIAL_CODE = '0000';   // 체험용 수업 코드: 선생님 화면 없이 들어가 보기 ('' 로 바꾸면 체험 기능을 끔)
 const qs = new URLSearchParams(location.search);
 const DEMO = qs.get('demo') === '1';
 const $ = s => document.querySelector(s);
@@ -348,7 +363,7 @@ function toast(msg, bad, ms) {
   const t = $('#toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; clearTimeout(toastT);
   toastT = setTimeout(() => t.classList.add('hidden'), ms || 2600);
 }
-function hdr() { $('#hdrName').textContent = myName || ''; $('#hdrDot').classList.toggle('on', ST.classOk || DEMO); $('#btnHand').classList.toggle('hidden', !ST.classOk || DEMO); }
+function hdr() { $('#hdrName').textContent = myName || ''; $('#hdrDot').classList.toggle('on', ST.classOk || DEMO); $('#btnHand').classList.toggle('hidden', !ST.classOk || DEMO || !!ST.trial); $('#hdrTrial').classList.toggle('hidden', !ST.trial); }
 /* ✋ 손들기 (한 걸음 수학): 누르면 선생님 화면 '도울 학생'에 바로 뜸, 다시 누르면 내림 */
 function setHand(on, byTeacher) {
   ST.hand = !!on;
@@ -382,6 +397,7 @@ function setDiag(n, s, msg) {
 }
 function joinClass() {
   const raw = $('#inName').value.trim(), cd = $('#inCode').value.trim();
+  if (TRIAL_CODE && cd === TRIAL_CODE) return enterTrial(raw);
   if (!raw) return toast('번호와 이름을 입력하세요', true);
   const nm = CoordKit.normName(raw);
   if (!nm) return toast('번호와 이름을 같이 써 주세요 (예: 7 김민지)', true, 3200);
@@ -399,6 +415,23 @@ function joinClass() {
     else setDiag(3, 'fail', '수업에 들어가지 못했어요. 새로고침한 뒤 다시 시도해 주세요.');
   }, 12000);
   openClass();
+}
+/* ---------- 🧪 체험 모드 (수업 코드 0000): 선생님 화면 없이 들어감. 방·대전은 Firebase로 그대로, 기록·포인트는 없음 ---------- */
+function enterTrial(raw) {
+  const nm = (raw && (CoordKit.normName(raw) || raw.replace(/\s+/g, ' ').slice(0, 10))) || '체험';
+  myName = nm; $('#inName').value = raw || '';
+  if (hub) { hub.close(); hub = null; }
+  clearTimeout(diagT); clearTimeout(lockT); $('#diag').classList.add('hidden'); $('#btnJoinClass').disabled = false;
+  ST.trial = true; ST.code = TRIAL_CODE; ST.classOk = true; ST.pt = null; ST.bal = null; ST.paused = false;
+  hdr(); goHome();
+  let seen = false; try { seen = sessionStorage.cgTrialTour === '1'; sessionStorage.cgTrialTour = '1'; } catch (e) { }
+  if (!seen) setTimeout(() => tourHome(), 400);
+}
+function endTrial() {
+  if (room) leaveRoom(true);
+  if (Tour.active) Tour.stop();
+  ST.trial = false; ST.classOk = false; ST.code = '';
+  $('#inCode').value = localStorage.cgCode || ''; hdr(); show('join');
 }
 function openClass() {
   if (!FBNet.ok) { setDiag(1, 'fail', '연결 설정(firebase-config.js)이 없어요. 선생님께 알려 주세요.'); $('#btnJoinClass').disabled = false; return; }
@@ -526,17 +559,21 @@ function goHome() { show('home'); refreshHome(); }
 function refreshHome() {
   $('#hello').textContent = DEMO ? '시연 모드' : (myName ? myName + ', 반가워요!' : '반가워요!');
   $('#homeClass').classList.toggle('hidden', DEMO);
+  $('#homeTrial').classList.toggle('hidden', !ST.trial);
+  $('#btnTourHome').classList.toggle('hidden', DEMO);
+  if (ST.trial) $('#hello').textContent = (myName ? myName + ', ' : '') + '체험해 볼까요?';
   $('#homeDemo').classList.toggle('hidden', !DEMO);
   const ok = ST.classOk;
   const quadOk = ST.settings.quad !== false, duoOk = ST.settings.duo !== false;
-  $('#btnCreate').disabled = !ok || !quadOk; $('#btnJoinRoom').disabled = !ok;
-  $('#btnDuo').disabled = !ok || !duoOk;
+  const net = !ST.trial || FBNet.ok;   // 체험 모드라도 방 대전은 Firebase가 있어야 함
+  $('#btnCreate').disabled = !ok || !quadOk || !net; $('#btnJoinRoom').disabled = !ok || !net;
+  $('#btnDuo').disabled = !ok || !duoOk || !net;
   $('#btnCreate').textContent = quadOk ? '👥 2:2 방 만들기 (4명)' : '🔒 2:2 방 (선생님이 잠금)';
   $('#btnDuo').textContent = duoOk ? '🤺 1:1 방 만들기 (2명)' : '🔒 1:1 방 (선생님이 잠금)';
   $('#ruleDuo').classList.toggle('hidden', !duoOk);
   const lv = lvOf();
   $('#ruleLv').innerHTML = `<b>단계: ${LEVELS[lv]}</b> — ` + (lv === 'low' ? '제1사분면과 축 위의 점(좌표가 0~5)만 써요.' : lv === 'high' ? '좌표평면에 눈금 숫자가 없어요. 원점 O에서 눈금을 세어 보세요.' : '네 사분면을 모두 써요.');
-  $('#btnCpu2').disabled = !ok; $('#btnCpu2').classList.toggle('hidden', !ST.settings.cpu);
+  $('#btnCpu2').disabled = !ok || !net; $('#btnCpu2').classList.toggle('hidden', !ST.settings.cpu);
   $('#btnSolo').classList.toggle('hidden', !DEMO && (!ST.settings.solo || !ok));
   const P = ST.pt, pon = ptOn() && !DEMO && ST.bal != null;
   $('#homePts').classList.toggle('hidden', !pon);
@@ -1304,6 +1341,39 @@ function drawAsk() {
 function revealAsk(m) { if (!ST.ask || m.id !== ST.ask.id) return; const first = !ST.ask.reveal; ST.ask.reveal = { answer: m.answer, explain: m.explain }; drawAsk(); $('#askOv').classList.remove('hidden'); if (first && ST.ask.sent === m.answer) confetti(); }
 function closeAsk() { ST.ask = null; $('#askOv').classList.add('hidden'); }
 
+/* ---------- 📖 화면 안내 (tour.js) ---------- */
+function tourHome() {
+  if (!$('#scr-home') || $('#scr-home').classList.contains('hidden')) goHome();
+  const T = ST.trial;
+  Tour.start([
+    T && { el: '#homeTrial', title: '🧪 체험 모드예요', html: '선생님 화면 없이 학생 화면을 써 보는 모드예요. 수업에서는 학생이 선생님 화면의 <b>수업 코드</b>를 넣고 들어와요. 여기서 한 판을 해도 기록과 포인트는 남지 않아요.' },
+    { el: '#hdrInfo', title: '이름과 연결 표시', html: '오른쪽 위에 내 이름이 보이고, <b>초록 점</b>은 수업에 연결되어 있다는 뜻이에요. 수업 중에는 <b>✋ 도와주세요</b> 단추가 함께 보여서, 누르면 선생님 화면에 손든 순서대로 떠요.' + (T ? '<br><span class="note">(체험 모드에서는 손들기가 없어요)</span>' : '') },
+    { el: '.mkrow', title: '방 만들기', html: '<b>👥 2:2</b>는 4명이 두 조로 나뉘어 한 명은 좌표를 말하고 한 명은 점을 찍어요(좌표 → 점). <b>🤺 1:1</b>은 판에서 점을 누르고 그 점의 좌표를 골라요(점 → 좌표). 방을 만들면 <b>방 코드 4자리</b>가 생겨요.' },
+    { el: '.joinrow', title: '친구 방에 들어가기', html: '친구가 알려 준 방 코드를 넣고 들어가요. 대기실에서 흑돌 조·백돌 조 자리를 눌러 앉고, 방장이 <b>경기 시작</b>을 누르면 시작해요.' },
+    { el: '#btnCpu2', skipMissing: true, title: '2명뿐일 때', html: '인원이 4명으로 안 나뉘면 우리 조 2명이 컴퓨터 조와 겨룰 수 있어요.' },
+    { el: '.rules', title: '게임 방법', html: '몇 목, 틀렸을 때 벌칙, 단계(하·중·상), 사분면 주사위 같은 규칙은 <b>선생님 화면의 설정</b>에 따라 바뀌고, 여기 설명도 함께 바뀌어요.' },
+    { el: '#glossChips', title: '📖 낱말 사전', html: '파란 밑줄 낱말(좌표평면, 순서쌍, 사분면 …)을 누르면 교과서 뜻이 떠요. 게임 방법과 퀴즈 풀이 속 낱말도 눌러 볼 수 있어요.' },
+    { el: '#btnSolo', skipMissing: true, title: '🤖 혼자 연습하기', html: '좌표만 골라서 컴퓨터와 겨뤄요. 짝이 없거나 먼저 끝난 학생이 쓰기 좋아요.' },
+    T ? { el: '#btnTrialDemo', title: '직접 해 보세요', html: '<b>1인 2역</b>으로 말하는 사람과 찍는 사람을 모두 해 보면 수업 흐름을 금방 알 수 있어요. 코치 말풍선이 단계마다 할 일을 알려 줘요. 게임 화면에서도 <b>❓ 화면 안내</b>를 누를 수 있어요.' }
+      : { el: '#btnTourHome', title: '안내는 언제든 다시', html: '이 <b>📖 화면 안내</b>를 누르면 언제든 다시 볼 수 있어요. 게임 화면에서는 <b>❓ 화면 안내</b>를 눌러요.' }
+  ], { endLabel: '알겠어요' });
+}
+function tourGame() {
+  const v = curView(); if (!v) return;
+  const duo = v.mode === 'duo';
+  Tour.start([
+    { el: '#boardWrap', title: '좌표평면 판', html: duo ? '1:1에서는 내 차례에 판에서 <b>점을 먼저 누르고</b>, 그 점의 좌표를 골라요. 좌표가 맞아야 돌이 놓여요.' : '<b>찍는 사람</b>은 짝이 말한 좌표의 점을 이 판에서 찾아 눌러요. 놓인 돌과 마지막에 놓은 자리가 표시돼요.' },
+    { el: '#coach', skipMissing: true, title: '🧑‍🏫 코치', html: '1인 2역(시연)에서는 코치 말풍선이 지금 할 일을 알려 줘요.' },
+    { el: '#turnBar', title: '누구 차례인지', html: '지금 어느 조 차례인지, 내가 <b>말하는 사람</b>인지 <b>찍는 사람</b>인지 보여 줘요. 번갈아 부르기가 켜져 있으면 차례마다 역할이 바뀌어요.' },
+    { el: '#luck', skipMissing: true, title: '🎲 사분면 주사위', html: '주사위에서 나온 구역(사분면, 축 위, 아무 데나)에만 놓을 수 있어요. 판에 그 구역이 옅게 칠해져요.' },
+    { el: () => (!$('#callUI').classList.contains('hidden') ? $('#callUI') : $('#instr')), title: duo ? '좌표 고르기' : '좌표 고르기 → 말하기', html: duo ? '누른 점의 <b><i>x</i>좌표 → <i>y</i>좌표</b>를 차례로 고르고 [이 좌표로 정하기]를 눌러요.' : '<b>말하는 사람</b>은 놓고 싶은 자리의 <b><i>x</i>좌표 → <i>y</i>좌표</b>를 몰래 고르고 [이 좌표로 정하기]를 누른 뒤, 짝에게 <b>말로만</b> 알려 줘요.' },
+    !duo && { el: () => (!$('#placeUI').classList.contains('hidden') ? $('#placeUI') : null), title: '찍기', html: '찍는 사람은 판에서 점을 고르고 [여기에 찍기]를 눌러요. 말한 좌표와 다르면 ✗ 표시와 함께 어떤 실수인지(x·y를 바꿈, 부호가 반대 …) 도움말이 떠요.' },
+    { el: '#players', title: '목표와 선수', html: '몇 개를 한 줄로 놓아야 이기는지, 조마다 누가 무슨 역할인지 보여 줘요.' },
+    { el: '#log', title: '놓은 자리', html: '지금까지 놓은 돌의 좌표가 차례로 적혀요. 판이 끝나면 한 줄로 놓인 점들의 좌표를 보고 규칙(가로줄은 <i>y</i>좌표가 같다 등)을 골라요.' },
+    { el: '#btnLeave2', title: '나가기', html: '판을 그만두고 처음 화면으로 돌아가요. 대전 중이면 한 번 더 물어봐요.' }
+  ], { endLabel: '닫기' });
+}
+
 /* ---------- 이벤트 연결 ---------- */
 function bind() {
   $('#btnJoinClass').onclick = joinClass;
@@ -1349,6 +1419,10 @@ function bind() {
     UI.sel = { x, y }; render();
   });
   $('#btnRelock').onclick = retryClass;
+  $('#btnTrialDemo').onclick = () => startLocal('demo');
+  $('#btnTrialEnd').onclick = endTrial;
+  $('#btnTourHome').onclick = tourHome; $('#btnTourHome2').onclick = tourHome;
+  $('#btnTourGame').onclick = tourGame;
   window.addEventListener('beforeunload', e => { if (room && room.kind !== 'local') { e.preventDefault(); e.returnValue = ''; } });
 }
 
@@ -1358,6 +1432,7 @@ function bind() {
   if (DEMO) { myName = '선생님'; hdr(); goHome(); return; }
   $('#inName').value = myName;
   $('#inCode').value = qs.get('c') || localStorage.cgCode || '';
+  if (TRIAL_CODE && (!qs.get('c') || qs.get('c') === TRIAL_CODE)) $('#trialHint').classList.remove('hidden');   // 수업 주소(?c=코드)로 들어온 학생에게는 안 보임
   hdr(); show('join');
 })();
 </script>
