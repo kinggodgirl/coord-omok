@@ -49,6 +49,16 @@ label.f{display:grid;gap:6px;font-weight:700}
 /* 홈 */
 .menu{display:grid;gap:12px}
 .joinrow{display:grid;grid-template-columns:1fr auto;gap:10px}
+#roomList{display:grid;gap:8px}
+#roomList .rlh{font-weight:900;font-size:18px;display:flex;align-items:center;gap:8px}
+#roomList .rlh .sub{font-weight:400;font-size:15px}
+#roomList .rli{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:2px solid var(--line);background:#fff;border-radius:14px;padding:10px 14px;min-height:58px;font:inherit;font-size:18px;cursor:pointer}
+#roomList .rli:hover{border-color:var(--ink)}
+#roomList .rli:disabled{opacity:.5;cursor:default}
+#roomList .rli .rc{font-weight:900;letter-spacing:.05em;font-size:20px}
+#roomList .rli .rn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#roomList .rli .rp{font-weight:900;color:var(--accent2);white-space:nowrap}
+#roomList .rl0{color:var(--muted);font-size:16px;padding:4px 2px}
 .rules{font-size:16px;line-height:1.65}
 .rules ol{margin:6px 0 0;padding-left:22px}
 .rules b{font-weight:900}
@@ -236,6 +246,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
       <button class="btn acc hidden" id="btnBackRoom">↩ 방으로 돌아가기</button>
       <div class="mkrow"><button class="btn pri" id="btnCreate">👥 2:2 방 만들기 (4명)</button><button class="btn pri" id="btnDuo">🤺 1:1 방 만들기 (2명)</button></div>
       <div class="note hidden" id="lockNote"></div>
+      <div id="roomList" class="hidden"></div>
       <div class="joinrow"><input id="inRoom" class="txt" inputmode="numeric" maxlength="4" placeholder="방 코드 4자리"><button class="btn" id="btnJoinRoom">방 들어가기</button></div>
       <button class="btn" id="btnCpu2">우리 조(2명) vs 컴퓨터</button>
       <div id="homePts" class="ptline hidden"></div>
@@ -277,6 +288,8 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
     <div class="waiting" id="lbWait"></div>
     <div class="row">
       <button class="btn pri" id="btnStart">경기 시작</button>
+      <button class="btn hidden" id="btnCpuFill">🤖 빈자리 컴퓨터로 채우기</button>
+      <button class="btn sm hidden" id="btnCpuClear">컴퓨터 빼기</button>
       <button class="btn" id="btnLeave1">나가기</button>
       <span class="sub" id="lbMsg" style="align-self:center"></span>
     </div>
@@ -331,7 +344,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
 
 <script>
 'use strict';
-const APP_VER = 15, R = 5;
+const APP_VER = 16, R = 5;
 const AWAY_MS = 30000;   // 경기 중 나간(끊긴) 학생을 기다리는 시간. 지나면 기권패
 const TRIAL_CODE = '0000';   // 체험용 수업 코드: 선생님 화면 없이 들어가 보기 ('' 로 바꾸면 체험 기능을 끔)
 const qs = new URLSearchParams(location.search);
@@ -596,7 +609,7 @@ function refreshHome() {
   $('#hello').textContent = DEMO ? '시연 모드' : (myName ? myName + ', 반가워요!' : '반가워요!');
   $('#homeClass').classList.toggle('hidden', DEMO);
   $('#homeTrial').classList.toggle('hidden', !ST.trial);
-  drawBackRoom();
+  drawBackRoom(); watchList();
   $('#btnTourHome').classList.toggle('hidden', DEMO);
   if (ST.trial) $('#hello').textContent = (myName ? myName + ', ' : '') + '체험해 볼까요?';
   $('#homeDemo').classList.toggle('hidden', !DEMO);
@@ -646,7 +659,7 @@ function pst(E, seat) {
 function mkEngine(o) {
   return {
     level: lvOf(), luck: ST.settings.luck === 'dice' && lvOf() !== 'low' ? 'dice' : 'none', zone: 'free', die: null,
-    code: o.code || '', mode: o.mode, n: o.n || 4, penalty: o.penalty !== false, alt: ST.settings.alt !== false, showCall: ST.settings.showCall !== false, cpuTeam: o.cpuTeam || null, autoPlace: !!o.autoPlace, duo: !!o.duo,
+    code: o.code || '', mode: o.mode, n: o.n || 4, penalty: o.penalty !== false, alt: ST.settings.alt !== false, showCall: ST.settings.showCall !== false, cpuTeam: o.cpuTeam || null, baseCpu: o.cpuTeam || null, autoPlace: !!o.autoPlace, duo: !!o.duo,
     seats: { Ac: null, Ap: null, Bc: null, Bp: null }, members: [], board: {}, turn: 'A', first: 'A', phase: 'lobby',
     secret: null, log: [], stats: {}, winner: null, line: null, ev: null, round: 0, moves: 0, last: null, gid: null, reported: false,
     away: [], forfeit: null, voided: null
@@ -654,14 +667,51 @@ function mkEngine(o) {
 }
 const inR = (x, y) => Number.isInteger(x) && Number.isInteger(y) && Math.abs(x) <= R && Math.abs(y) <= R;
 const other = t => (t === 'A' ? 'B' : 'A');
+/* 🤖 빈자리 컴퓨터: 방장이 대기실에서 빈자리를 컴퓨터로 채움. 한 조가 모두 컴퓨터면 그 조는 cpuTeam(컴퓨터 상대)으로 돌아감 */
+const CPU_NAME = '🤖 컴퓨터';
+const cpuSeatObj = () => ({ name: CPU_NAME, dev: 'cpu', on: true, bet: 0, cpu: true });
+const isCpuSeat = (E, s) => !!(E.seats[s] && E.seats[s].cpu);
+const anyCpuSeat = E => SEATS.some(s => isCpuSeat(E, s));
+const teamSeats = (E, t) => (E.duo ? [t + 'c'] : [t + 'c', t + 'p']);
+function fullCpuTeam(E) { return ['A', 'B'].find(t => teamSeats(E, t).every(s => isCpuSeat(E, s))) || null; }
+function startable(E) {
+  if (!ready(E)) return false;
+  if (!SEATS.some(s => E.seats[s] && !E.seats[s].cpu)) return false;              // 사람이 한 명은 있어야 함
+  return !['A', 'B'].every(t => t === E.baseCpu || teamSeats(E, t).every(s => isCpuSeat(E, s)));   // 두 조 모두 컴퓨터면 안 됨
+}
+function cpuDue(E) {
+  if (!['roll', 'call', 'place'].includes(E.phase) || (E.away && E.away.length)) return false;
+  if (E.cpuTeam && E.turn === E.cpuTeam) return E.phase !== 'place';
+  if (E.phase === 'place') return isCpuSeat(E, E.turn + 'p') && !!E.secret;
+  return isCpuSeat(E, E.turn + 'c');
+}
+function cpuStep(E) {
+  if (!cpuDue(E)) return;
+  if (E.cpuTeam && E.turn === E.cpuTeam) { eCpu(E); return; }
+  const t = E.turn;
+  if (E.phase === 'roll') { eRoll(E, t + 'c'); return; }
+  if (E.phase === 'call') {                         // 컴퓨터가 말하는 사람: 좌표를 골라 짝(사람)에게 보여 줌
+    const m = cpuPick(E.board, E.n, t, E.zone, E.level);
+    if (!m) { endTurn(E, t); return; }
+    if (oneSeat(E)) { E.ev = { id: rid(), kind: 'put', team: t, x: m.x, y: m.y }; afterFirst(E, t, m.x, m.y); return; }
+    E.secret = m; E.phase = 'place'; E.ev = null; return;
+  }
+  if (E.phase === 'place' && E.secret) {            // 컴퓨터가 찍는 사람: 짝(사람)이 고른 좌표에 정확히 찍음
+    const m = E.secret; E.ev = { id: rid(), kind: 'put', team: t, x: m.x, y: m.y }; afterFirst(E, t, m.x, m.y);
+  }
+}
 function requiredSeats(E) { return SEATS.filter(s => !(E.cpuTeam && s[0] === E.cpuTeam) && !(E.autoPlace && s === 'Ap') && !(E.duo && s[1] === 'p')); }
 function ready(E) { return requiredSeats(E).every(s => E.seats[s] && E.seats[s].on); }
 function seatsOf(E, dev) { return SEATS.filter(s => E.seats[s] && E.seats[s].dev === dev); }
 function eStart(E) {
+  if (anyCpuSeat(E)) {   // 컴퓨터가 낀 판은 포인트 없는 연습 경기
+    E.cpuTeam = E.baseCpu || fullCpuTeam(E);
+    SEATS.forEach(s => { if (E.seats[s]) E.seats[s].bet = 0; });
+  } else E.cpuTeam = E.baseCpu || null;
   Object.assign(E, { board: {}, log: [], phase: 'call', turn: E.first, secret: null, winner: null, line: null, ev: null, moves: 0, last: null, reported: false, away: [], forfeit: null, voided: null });
   startTurn(E);
   E.round++; E.gid = (E.code || 'L') + '-' + Date.now().toString(36) + '-' + E.round + '-' + DEV.slice(1, 5);
-  E.stats = {}; SEATS.forEach(s => { if (E.seats[s] && humanTeam(E, s[0])) pst(E, s).bet = betV(E.seats[s].bet); });
+  E.stats = {}; SEATS.forEach(s => { if (E.seats[s] && !E.seats[s].cpu && humanTeam(E, s[0])) pst(E, s).bet = betV(E.seats[s].bet); });
 }
 const DIRS = [[1, 0], [0, 1], [1, 1], [1, -1]];
 function checkWin(b, x, y, t, n) {
@@ -795,7 +845,8 @@ function viewFor(E, mine) {
   };
   const placing = E.phase === 'place';
   if (placing && mine.includes(E.turn + 'c') && !mine.includes(E.turn + 'p')) v.secret = E.secret;
-  if (placing && E.showCall && mine.includes(E.turn + 'p') && E.secret) v.called = E.secret;
+  const cpuCall = isCpuSeat(E, E.turn + 'c');
+  if (placing && (E.showCall || cpuCall) && mine.includes(E.turn + 'p') && E.secret) { v.called = E.secret; if (cpuCall) v.calledCpu = true; }
   return v;
 }
 
@@ -812,7 +863,7 @@ function hostAct(dev, a) {
       if (!requiredSeats(E).includes(a.seat)) break;
       const cur = E.seats[a.seat];
       if (E.phase === 'lobby') {
-        if (cur && cur.dev !== dev) break;
+        if (cur && cur.dev !== dev && !cur.cpu) break;   // 컴퓨터 자리는 사람이 눌러 앉으면 바뀜
         mine.forEach(s => (E.seats[s] = null));
         E.seats[a.seat] = { name: mem.name, dev, on: true, bet: betV(a.bet) };
       } else if (cur && !cur.on && !mine.length && cur.name === mem.name) {   // 경기 중 빈자리는 원래 그 학생만
@@ -822,13 +873,15 @@ function hostAct(dev, a) {
     }
     case 'unsit': if (E.phase === 'lobby') mine.forEach(s => (E.seats[s] = null)); break;
     case 'bet': if (E.phase === 'lobby' || E.phase === 'over') mine.forEach(s => { E.seats[s].bet = betV(a.v); }); break;
-    case 'start': if (dev === DEV && E.phase === 'lobby' && ready(E)) { applyRules(E); eStart(E); } break;
+    case 'cpuFill': if (dev === DEV && E.phase === 'lobby') requiredSeats(E).forEach(s => { if (!E.seats[s]) E.seats[s] = cpuSeatObj(); }); break;
+    case 'cpuClear': if (dev === DEV && (E.phase === 'lobby' || E.phase === 'over')) { SEATS.forEach(s => { if (isCpuSeat(E, s)) E.seats[s] = null; }); E.cpuTeam = E.baseCpu; E.phase = 'lobby'; } break;
+    case 'start': if (dev === DEV && E.phase === 'lobby' && startable(E)) { applyRules(E); eStart(E); } else if (dev === DEV && E.phase === 'lobby' && ready(E)) toast('두 조 모두 컴퓨터일 수는 없어요', true); break;
     case 'call': { const s = E.turn + 'c'; if (mine.includes(s)) eCall(E, s, a.x, a.y); break; }
     case 'roll': { const s = E.turn + 'c'; if (mine.includes(s)) eRoll(E, s); break; }
     case 'place': { const s = E.turn + 'p'; if (mine.includes(s)) ePlace(E, s, a.x, a.y); break; }
     case 'read': { const s = E.turn + 'c'; if (mine.includes(s)) eRead(E, s, a.px, a.py, a.x, a.y); break; }
     case 'again': if (E.phase === 'over' && mine.length && ready(E)) { applyRules(E); eAgain(E); } break;
-    case 'lobby': if (dev === DEV && E.phase === 'over') E.phase = 'lobby'; break;
+    case 'lobby': if (dev === DEV && E.phase === 'over') { E.phase = 'lobby'; E.cpuTeam = E.baseCpu; } break;
   }
   update();
 }
@@ -848,16 +901,16 @@ function update() {
   }
   render();
   clearTimeout(room.cpuT);
-  if (E.cpuTeam && (E.phase === 'call' || E.phase === 'roll') && E.turn === E.cpuTeam) {
+  if (cpuDue(E)) {
     const r = room;
-    r.cpuT = setTimeout(() => { if (room === r && r.E === E) { eCpu(E); update(); } }, (E.phase === 'roll' ? 900 : 1500) + (E.ev && E.ev.kind === 'wrong' ? 1800 : 0) + (E.ev && E.ev.kind === 'roll' ? 1700 : 0));
+    r.cpuT = setTimeout(() => { if (room === r && r.E === E) { cpuStep(E); update(); } }, (E.phase === 'roll' ? 900 : E.phase === 'place' ? 1300 : 1500) + (E.ev && E.ev.kind === 'wrong' ? 1800 : 0) + (E.ev && E.ev.kind === 'roll' ? 1700 : 0));
   }
   if (E.phase === 'over' && !E.reported) {
     E.reported = true; E.wins = E.wins || { A: 0, B: 0, D: 0 };
     if (E.winner === 'A' || E.winner === 'B') E.wins[E.winner]++; else E.wins.D++;
     reportResult(E);
   }
-  sendRoom();
+  sendRoom(); pubList();
 }
 function reportResult(E) {
   if (DEMO || E.mode === 'demo') return;
@@ -893,7 +946,7 @@ function createRoom(mode) {
         }
       }
     });
-    r.offConn = FBNet.onConnected(on => { if (on && room === r) FBNet.claim(roomPath(code) + '/hub', DEV); });   // 잠깐 끊겼다 돌아오면 방 표시 다시 세우기
+    r.offConn = FBNet.onConnected(on => { if (on && room === r) { FBNet.claim(roomPath(code) + '/hub', DEV); pubList(true); } });   // 잠깐 끊겼다 돌아오면 방 표시 다시 세우기
     r.ready = true; $('#lbMsg').textContent = ''; update();
   });
 }
@@ -999,6 +1052,63 @@ function startLocal(mode) {
   room = { kind: 'local', mode, code: '', E, members: null };
   eStart(E); update();
 }
+/* ---------- 🚪 대기방 목록: 방장 기기가 omok/{수업 코드}/list/{방 코드}에 방 요약을 올리고, 학생 처음 화면이 그 목록을 보여 줌 ---------- */
+const listPath = (cls, code) => 'omok/' + cls + '/list' + (code ? '/' + code : '');
+let listSig = '';
+function pubList(force) {
+  const r = room;
+  if (!r || r.kind !== 'host' || !r.ready || !r.code || !FBNet.ok || !ST.code || DEMO) return;
+  const E = r.E, cnt = [...r.members.values()].filter(x => x.on).length;
+  const d = { mode: r.mode, host: myName, n: E.n, level: E.level || '', luck: E.luck || '', cnt, cap: r.cap, phase: E.phase === 'lobby' ? 'lobby' : 'play' };
+  const sig = JSON.stringify(d) + r.code + ST.code;
+  if (!force && sig === listSig) return;
+  listSig = sig;
+  r.listCls = ST.code;
+  const ref = FBNet.db.ref(listPath(ST.code, r.code));
+  try { ref.onDisconnect().remove(); } catch (e) { }
+  ref.set(Object.assign(d, { t: firebase.database.ServerValue.TIMESTAMP })).catch(() => { });
+}
+function unpubList(r) {
+  listSig = '';
+  if (!r || !r.code || !r.listCls || !FBNet.ok) return;
+  const ref = FBNet.db.ref(listPath(r.listCls, r.code));
+  try { ref.onDisconnect().cancel(); } catch (e) { }
+  ref.remove().catch(() => { });
+}
+let listW = { cls: '', ref: null, rooms: {} };
+function watchList() {
+  const cls = ST.classOk && FBNet.ok && !DEMO ? ST.code : '';
+  if (cls !== listW.cls) {
+    if (listW.ref) listW.ref.off();
+    listW = { cls, ref: null, rooms: {} };
+    if (cls) {
+      listW.ref = FBNet.db.ref(listPath(cls));
+      const w = listW;
+      w.ref.on('value', s => { if (listW !== w) return; w.rooms = s.val() || {}; drawList(); }, () => { if (listW === w) { w.rooms = {}; drawList(); } });
+    }
+  }
+  drawList();
+}
+const MODE_L = { online: '👥 2:2', duo: '🤺 1:1', cpu2: '🤖 2명 vs 컴퓨터' };
+function drawList() {
+  const box = $('#roomList'); if (!box) return;
+  const on = !!listW.cls && !room && ST.classOk;
+  box.classList.toggle('hidden', !on);
+  if (!on) return;
+  const quadOk = ST.settings.quad !== false, duoOk = ST.settings.duo !== false;
+  const list = Object.entries(listW.rooms || {})
+    .filter(([c, v]) => /^\d{4}$/.test(c) && v && MODE_L[v.mode] && v.phase === 'lobby')
+    .filter(([c, v]) => !(v.mode === 'online' && !quadOk) && !(v.mode === 'duo' && !duoOk) && !(v.mode === 'cpu2' && !ST.settings.cpu))
+    .sort((a, b) => ((+a[1].cnt >= +a[1].cap) - (+b[1].cnt >= +b[1].cap)) || ((+a[1].t || 0) - (+b[1].t || 0)));
+  let h = `<div class="rlh">🚪 기다리는 방 <span class="sub">${list.length ? '눌러서 바로 들어가요' : ''}</span></div>`;
+  if (!list.length) h += '<div class="rl0">지금 기다리는 방이 없어요. 방을 만들어 친구를 기다려 보세요.</div>';
+  h += list.map(([c, v]) => {
+    const full = +v.cnt >= +v.cap;
+    return `<button class="rli" data-code="${c}" ${full ? 'disabled' : ''}><span class="rc">${c}</span><span class="rn">${MODE_L[v.mode]} · ${esc(v.host || '')}의 방 · ${+v.n || 4}목</span><span class="rp">${full ? '가득 참' : `${+v.cnt || 0}/${+v.cap}명`}</span></button>`;
+  }).join('');
+  box.innerHTML = h;
+  $$('#roomList .rli').forEach(b => b.onclick = () => { if (!ST.classOk) return; $('#inRoom').value = b.dataset.code; joinRoom(b.dataset.code); });
+}
 /* 선생님 화면 '게임 방 현황'용: 방장(또는 혼자 연습) 기기가 방 요약을 보냄. 바뀐 게 있을 때만 */
 let roomSig = '';
 function sendRoom(force) {
@@ -1027,6 +1137,7 @@ function leaveRoom(silent, why) {
   const r = room; room = null; r.leaving = true; clearTimeout(r.cpuT); clearTimeout(r.awayT);
   if (r.kind === 'client' && r.conn) { r.conn.send({ t: 'leave', why: why || '' }); setTimeout(() => r.conn.close(), 250); }
   if (r.kind === 'host') {
+    unpubList(r);
     for (const m of r.members.values()) if (m.conn) m.conn.send({ t: 'closed', why: why || '', forfeit });
     if (r.offConn) r.offConn();
     setTimeout(() => { FBNet.release(roomPath(r.code) + '/hub'); if (r.net) { r.net.close(); r.net.base.remove().catch(() => { }); } }, 500);
@@ -1137,6 +1248,7 @@ function renderLobby(v, mine) {
     if (v.cpuTeam === t) h += `<div class="seat cpu"><div class="role">상대</div><div class="who">🤖 컴퓨터</div></div>`;
     else (v.duo ? ['c'] : ['c', 'p']).forEach(r => {
       const s = t + r, p = v.seats[s], me = mine.includes(s);
+      if (p && p.cpu) { h += `<button class="seat cpu" data-seat="${s}"><div class="role">${v.duo ? '🤺 선수' : (v.alt ? '처음 ' : '') + (r === 'c' ? '🗣 말하는 사람' : '✋ 찍는 사람')}</div><div class="who">🤖 컴퓨터</div><div class="role" style="margin-top:2px">사람이 눌러 앉으면 바뀌어요</div></button>`; return; }
       h += `<button class="seat ${p ? 'taken' : ''} ${me ? 'me' : ''} ${p && !p.on ? 'off' : ''}" data-seat="${s}"><div class="role">${v.duo ? '🤺 선수' : (v.alt ? '처음 ' : '') + (r === 'c' ? '🗣 말하는 사람' : '✋ 찍는 사람')}</div><div class="who">${p ? esc(p.name) + (me ? ' (나)' : '') + (!p.on ? ' · 끊김' : '') : '비어 있음 — 눌러서 앉기'}</div>${p && betOn(v) ? `<div class="bet">💰 ${betV(p.bet)}점 걸기</div>` : ''}</button>`;
     });
     h += '</div>';
@@ -1146,9 +1258,14 @@ function renderLobby(v, mine) {
   const wait = (v.members || []).filter(m => !m.seated && m.on).map(m => esc(m.name));
   $('#lbWait').textContent = wait.length ? '자리를 고르는 중: ' + wait.join(', ') : '';
   const bs = $('#btnStart'); bs.classList.toggle('hidden', !isHost);
-  const rdy = isHost && ready(room.E);
+  const rdy = isHost && startable(room.E);
   bs.disabled = !rdy;
-  $('#lbMsg').textContent = isHost ? (rdy ? '모두 앉았어요! 경기를 시작하세요.' : '모든 자리가 차면 시작할 수 있어요.') : '방장이 경기를 시작하길 기다리는 중…';
+  const empty = isHost ? requiredSeats(room.E).filter(s => !room.E.seats[s]).length : 0, hasCpu = isHost && anyCpuSeat(room.E);
+  $('#btnCpuFill').classList.toggle('hidden', !isHost || !empty);
+  $('#btnCpuFill').textContent = `🤖 빈자리 ${empty}곳 컴퓨터로 채우기`;
+  $('#btnCpuClear').classList.toggle('hidden', !hasCpu);
+  const cpuNote = SEATS.some(s => v.seats[s] && v.seats[s].cpu) ? ' (컴퓨터가 낀 판은 포인트 없는 연습 경기예요)' : '';
+  $('#lbMsg').textContent = (isHost ? (rdy ? '모두 앉았어요! 경기를 시작하세요.' : ready(room.E) ? '두 조 모두 컴퓨터일 수는 없어요.' : '모든 자리가 차면 시작할 수 있어요. 사람이 모자라면 빈자리를 컴퓨터로 채워요.') : '방장이 경기를 시작하길 기다리는 중…') + cpuNote;
 }
 function seatName(v, s) {
   if (v.cpuTeam === s[0]) return '🤖 컴퓨터';
@@ -1202,8 +1319,8 @@ function renderGame(v, mine) {
     else if (iPlace) instr = '짝(말하는 사람)이 좌표를 고르는 중이에요. 잠시 기다리세요.';
     else instr = `${TEAM[t]} 차례 — 말하는 사람이 좌표를 고르는 중이에요.`;
   } else if (v.phase === 'place') {
-    if (iPlace) { showPlace = true; instr = iCall ? '이제 <b>찍는 사람</b> 차례: 들은 좌표의 자리를 누르고 [여기에 찍기]를 누르세요.' : '<b>나는 찍는 사람</b> — 짝이 말하는 좌표를 잘 듣고, 그 점을 누른 다음 [여기에 찍기]를 누르세요.';
-      if (v.called) instr += `<div class="called"><span>짝이 고른 좌표</span><div class="say m">${P(v.called.x, v.called.y)}</div></div>`; }
+    if (iPlace) { showPlace = true; instr = v.calledCpu && !iCall ? '<b>나는 찍는 사람</b> — 🤖 컴퓨터 짝이 고른 좌표를 보고, 그 점을 찾아 누른 다음 [여기에 찍기]를 누르세요.' : iCall ? '이제 <b>찍는 사람</b> 차례: 들은 좌표의 자리를 누르고 [여기에 찍기]를 누르세요.' : '<b>나는 찍는 사람</b> — 짝이 말하는 좌표를 잘 듣고, 그 점을 누른 다음 [여기에 찍기]를 누르세요.';
+      if (v.called) instr += `<div class="called"><span>${v.calledCpu ? '🤖 컴퓨터 짝이 고른 좌표' : '짝이 고른 좌표'}</span><div class="say m">${P(v.called.x, v.called.y)}</div></div>`; }
     else if (iCall && v.secret) instr = `이제 짝에게 <b>말로만</b> 알려 주세요.<div class="say m">${P(v.secret.x, v.secret.y)}</div>손가락으로 가리키면 반칙!`;
     else instr = `${TEAM[t]} 차례 — 말하는 좌표를 같이 들어 보세요!`;
   }
@@ -1555,6 +1672,8 @@ function bind() {
   $('#lbTeams').addEventListener('click', e => { const s = e.target.closest('[data-seat]'); if (s) act({ t: 'sit', seat: s.dataset.seat, bet: myBetCap() }); });
   $('#lbBet').addEventListener('click', e => { const b = e.target.closest('[data-bet]'); if (!b) return; const v = b.dataset.bet, c = betCap(); let n = v === 'half' ? Math.floor(c / 2) : v === 'max' ? c : v[0] === '+' || v[0] === '-' ? myBetCap() + Number(v) : Number(v); setMyBet(n); });
   $('#btnStart').onclick = () => act({ t: 'start' });
+  $('#btnCpuFill').onclick = () => act({ t: 'cpuFill' });
+  $('#btnCpuClear').onclick = () => act({ t: 'cpuClear' });
   $('#btnLeave1').onclick = () => leaveRoom();
   $('#btnLeave2').onclick = confirmLeave;
   $('#btnCall').onclick = () => {

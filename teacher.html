@@ -411,7 +411,7 @@ textarea,input.txt{font:inherit;padding:8px 12px;border:1.5px solid var(--line);
 
 <script>
 'use strict';
-const APP_VER = 15;
+const APP_VER = 16;
 /* 🧭 둘러보기 모드(teacher.html?tour=1): Firebase에 연결하지 않고, 가상 학생 메시지로 화면을 채움. 이 브라우저의 저장 기록도 건드리지 않음 */
 const TOUR = new URLSearchParams(location.search).get('tour') === '1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -607,7 +607,7 @@ function hostForfeit(r, why) {
   if (!r || r.voided || r.done || !VS(r.mode) || !['roll', 'call', 'place'].includes(r.phase)) return;
   r.done = true;
   const players = [], hostSeat = SEATS.find(s => r.seats[s] && r.seats[s].name === r.host);
-  SEATS.forEach(s => { const x = r.seats[s]; if (x && !(r.cpuTeam && s[0] === r.cpuTeam) && !players.some(p => p.name === x.name)) players.push({ name: x.name, team: s[0], role: 'cp', calls: 0, ok: 0, bad: 0, bet: x.bet || 0 }); });
+  SEATS.forEach(s => { const x = r.seats[s]; if (x && x.name !== '🤖 컴퓨터' && !(r.cpuTeam && s[0] === r.cpuTeam) && !players.some(p => p.name === x.name)) players.push({ name: x.name, team: s[0], role: 'cp', calls: 0, ok: 0, bad: 0, bet: x.bet || 0 }); });
   if (!hostSeat || players.length < 2) return;
   addGame({ gid: r.gid || ('lost-' + r.code + '-' + r.round), mode: r.mode, n: r.n, winner: hostSeat[0] === 'A' ? 'B' : 'A', moves: r.moves, players, cpuTeam: null, dir: null, level: r.level, forfeit: [r.host] });
   rooms.delete(r.dev); renderRooms();
@@ -651,7 +651,7 @@ function roomCard(r) {
     if (r.cpuTeam === t) who = '🤖 컴퓨터';
     else who = ['c', 'p'].map(k => r.seats[t + k]).filter(Boolean).map((x, i, arr) => {
       const role = r.mode === 'duo' || r.mode === 'solo' || arr.length < 2 ? '' : ` <small>${r.seats[t + 'c'] === x ? '말하기' : '찍기'}</small>`;
-      return `<span style="${x.on ? '' : 'opacity:.45'}">${esc(x.name)}${role}${S.pt.on && r.mode !== 'solo' ? ` <small>💰${bal(x.name)}</small>` : ''}</span>`;
+      return `<span style="${x.on ? '' : 'opacity:.45'}">${esc(x.name)}${role}${S.pt.on && r.mode !== 'solo' && x.name !== '🤖 컴퓨터' ? ` <small>💰${bal(x.name)}</small>` : ''}</span>`;
     }).join(' · ') || '<small>빈자리</small>';
     const cls = r.phase === 'over' && r.winner === t ? 'win' : (playing && r.turn === t ? 'turn' : '');
     return `<div class="tm ${cls}"><span class="stone ${t === 'A' ? 'b' : 'w'}"></span><div class="nm"><b>${r.mode === 'duo' ? (t === 'A' ? '흑돌' : '백돌') : TEAM[t]}</b><br>${who}</div><div class="sc">${r.phase === 'lobby' ? '' : r.stones[t] + '<small>개 놓음</small>'}</div></div>`;
