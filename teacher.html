@@ -344,7 +344,7 @@ textarea,input.txt{font:inherit;padding:8px 12px;border:1.5px solid var(--line);
     <div class="ptcols">
       <div>
         <div class="ptgrid" id="ptGrid"></div>
-        <p class="sub" style="margin-top:10px;line-height:1.6"><b>💰 서로 베팅</b>: 대전(2:2·1:1) 대기실에서 각자 걸 점수를 골라요(한 판 최대·가진 포인트까지). <b>고른 점수 중 가장 작은 점수</b>로 겨루고, 진 쪽 한 사람마다 이긴 쪽 한 사람에게 그만큼 줘요(비기면 그대로). 포인트가 새로 생기지 않아 짜고 쳐도 늘지 않아요. 같은 사람들끼리 [연속]판을 넘으면 그 판은 연습 경기예요. 컴퓨터전·혼자 연습·퀴즈는 포인트가 없어요.<br><b>🪙 충전 문제</b>: 포인트가 기준 이하가 되면 학생 첫 화면에 좌표 문제 버튼이 떠요. 문제는 이 화면이 만들고 채점해요(4초 간격).<br>장부는 이 컴퓨터 브라우저에 저장되고 백업 파일에도 들어가요.</p>
+        <p class="sub" style="margin-top:10px;line-height:1.6"><b>💰 서로 베팅</b>: 대전(2:2·1:1) 대기실에서 각자 걸 점수를 골라요(한 판 최대·가진 포인트까지). <b>고른 점수 중 가장 작은 점수</b>로 겨루고, 진 쪽 한 사람마다 이긴 쪽 한 사람에게 그만큼 줘요(비기면 그대로). 포인트가 새로 생기지 않아 짜고 쳐도 늘지 않아요. 같은 사람들끼리 [연속]판을 넘으면 그 판은 연습 경기예요. <b>컴퓨터가 낀 판</b>(2명 vs 컴퓨터·빈자리 컴퓨터)도 걸 수 있고, 이기면 판돈만큼 받고 지면 잃어요(컴퓨터 몫 없음). 혼자 연습·퀴즈는 포인트가 없어요.<br><b>🪙 충전 문제</b>: 포인트가 기준 이하가 되면 학생 첫 화면에 좌표 문제 버튼이 떠요. 문제는 이 화면이 만들고 채점해요(4초 간격).<br>장부는 이 컴퓨터 브라우저에 저장되고 백업 파일에도 들어가요.</p>
         <h3 style="margin-top:12px">최근 포인트 기록</h3><div class="log" id="ptLog"></div>
       </div>
       <div class="scroll" style="max-height:520px"><table><thead><tr><th class="num">순위</th><th>이름</th><th class="num">포인트</th><th class="num">오늘 변화</th><th>조정</th></tr></thead><tbody id="ptBody"></tbody></table></div>
@@ -411,7 +411,7 @@ textarea,input.txt{font:inherit;padding:8px 12px;border:1.5px solid var(--line);
 
 <script>
 'use strict';
-const APP_VER = 16;
+const APP_VER = 17;
 /* 🧭 둘러보기 모드(teacher.html?tour=1): Firebase에 연결하지 않고, 가상 학생 메시지로 화면을 채움. 이 브라우저의 저장 기록도 건드리지 않음 */
 const TOUR = new URLSearchParams(location.search).get('tour') === '1';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -604,12 +604,13 @@ function closeRoom(dev) {
 /* 방장이 경기 중에 끊기면(창 닫기·새로고침 등) 방이 사라지므로, 기다려도 안 돌아오면 이 화면이 방장 조 기권패로 기록 */
 const HOST_WAIT = 30000;
 function hostForfeit(r, why) {
-  if (!r || r.voided || r.done || !VS(r.mode) || !['roll', 'call', 'place'].includes(r.phase)) return;
+  const cpu = !!r && (!!r.cpuTeam || SEATS.some(s => r.seats[s] && r.seats[s].name === '🤖 컴퓨터'));
+  if (!r || r.voided || r.done || !(VS(r.mode) || cpu) || !['roll', 'call', 'place'].includes(r.phase)) return;
   r.done = true;
   const players = [], hostSeat = SEATS.find(s => r.seats[s] && r.seats[s].name === r.host);
   SEATS.forEach(s => { const x = r.seats[s]; if (x && x.name !== '🤖 컴퓨터' && !(r.cpuTeam && s[0] === r.cpuTeam) && !players.some(p => p.name === x.name)) players.push({ name: x.name, team: s[0], role: 'cp', calls: 0, ok: 0, bad: 0, bet: x.bet || 0 }); });
-  if (!hostSeat || players.length < 2) return;
-  addGame({ gid: r.gid || ('lost-' + r.code + '-' + r.round), mode: r.mode, n: r.n, winner: hostSeat[0] === 'A' ? 'B' : 'A', moves: r.moves, players, cpuTeam: null, dir: null, level: r.level, forfeit: [r.host] });
+  if (!hostSeat || players.length < (cpu ? 1 : 2)) return;
+  addGame({ gid: r.gid || ('lost-' + r.code + '-' + r.round), mode: r.mode, n: r.n, winner: hostSeat[0] === 'A' ? 'B' : 'A', moves: r.moves, players, cpuTeam: r.cpuTeam || null, cpu, dir: null, level: r.level, forfeit: [r.host] });
   rooms.delete(r.dev); renderRooms();
   toast(`방 ${r.code}: 방장 ${r.host} 학생이 ${why} 기권패로 기록했어요`);
 }
@@ -697,7 +698,7 @@ function renderStudents() {
 function addGame(m) {
   if (!m.gid || S.games.some(g => g.gid === m.gid)) return;
   const players = (m.players || []).slice(0, 4).map(p => ({ name: String(p.name).slice(0, 10), team: p.team === 'B' ? 'B' : 'A', role: ['c', 'p', 'cp'].includes(p.role) ? p.role : 'cp', calls: Math.max(0, p.calls | 0), ok: Math.max(0, p.ok | 0), bad: Math.max(0, p.bad | 0), bet: Math.max(0, Math.min(999, p.bet | 0)) }));
-  const g = { gid: String(m.gid), time: Date.now(), mode: MODE[m.mode] ? m.mode : 'online', n: m.n === 5 ? 5 : 4, winner: ['A', 'B', 'draw'].includes(m.winner) ? m.winner : 'draw', moves: m.moves | 0, players, cpuTeam: m.cpuTeam || null, dir: [0, 1, 2, 3].includes(m.dir) ? m.dir : null, level: ['low', 'mid', 'high'].includes(m.level) ? m.level : 'mid',
+  const g = { gid: String(m.gid), time: Date.now(), mode: MODE[m.mode] ? m.mode : 'online', n: m.n === 5 ? 5 : 4, winner: ['A', 'B', 'draw'].includes(m.winner) ? m.winner : 'draw', moves: m.moves | 0, players, cpuTeam: m.cpuTeam || null, cpu: !!m.cpu || !!m.cpuTeam, dir: [0, 1, 2, 3].includes(m.dir) ? m.dir : null, level: ['low', 'mid', 'high'].includes(m.level) ? m.level : 'mid',
     forfeit: Array.isArray(m.forfeit) ? m.forfeit.slice(0, 4).map(n => String(n).slice(0, 10)).filter(n => players.some(p => p.name === n)) : null };
   if (g.forfeit && !g.forfeit.length) g.forfeit = null;
   S.games.push(g);
@@ -748,7 +749,7 @@ function sendBal(st, extra) { if (!st || !S.pt.on) return; st.conn.send(Object.a
 function notify(name, d, why) { devsOf(name).forEach(st => sendBal(st, d ? { d, why } : null)); }
 /* 서로 베팅: 대전(2:2·1:1)에서 각자 고른 점수(최대·가진 포인트까지) 중 가장 작은 점수로, 진 쪽 한 사람마다 이긴 쪽 한 사람에게 (제로섬) */
 function awardGame(g) {
-  if (!S.pt.on || !VS(g.mode)) return;
+  if (!S.pt.on || !(VS(g.mode) || g.cpu)) return;   // 컴퓨터가 낀 판(빈자리 컴퓨터·2명 vs 컴퓨터)도 걸 수 있음
   const P = S.pt, names = [...new Set(g.players.map(p => p.name))];
   if (!names.length) return;
   const key = g.mode + ':' + names.slice().sort().join('|');   // 같은 사람들끼리 연속 몇 판째인지
@@ -764,11 +765,11 @@ function awardGame(g) {
   if (over) why = `같은 사람들과 ${S.run[names[0]].n}판째라 연습 경기 (포인트 없음)`;
   else if (g.winner === 'draw') why = '비겨서 포인트 그대로';
   else if (!stake) why = '0점을 고른 사람이 있어 연습 경기 (포인트 없음)';
-  else if (!W.length || !L.length || (!g.forfeit && W.length !== L.length)) why = '인원이 맞지 않아 포인트 없음';
+  else if (g.cpu ? !(W.length || L.length) : (!W.length || !L.length || (!g.forfeit && W.length !== L.length))) why = '인원이 맞지 않아 포인트 없음';
   if (why) { names.forEach(n => { g.pts[n] = 0; notify(n, 0, why); }); return; }
   g.stake = stake;
   if (g.forfeit) {
-    const pay = Math.round(stake * W.length / L.length);
+    const pay = g.cpu ? stake : Math.round(stake * W.length / L.length);   // 컴퓨터전: 이긴 사람은 받고 진 사람은 잃음(컴퓨터 몫 없음)
     W.forEach(p => { const d = addPts(p.name, stake, `베팅 ${stake}점 · 상대 기권승`) || 0; g.pts[p.name] = d; notify(p.name, d, `베팅 ${stake}점 · 상대가 돌아오지 않아 이겼어요`); });
     L.forEach(p => { const d = addPts(p.name, -pay, `베팅 ${stake}점 · 기권패`) || 0; g.pts[p.name] = d; notify(p.name, d, `베팅 ${stake}점 · 경기 중에 나가서 기권패`); });
     g.players.filter(p => p.team !== g.winner && !L.includes(p)).forEach(p => { g.pts[p.name] = 0; notify(p.name, 0, '짝이 나가서 졌지만 포인트는 그대로예요'); });

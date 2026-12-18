@@ -344,7 +344,7 @@ u.gl{text-decoration:underline;text-decoration-color:var(--accent2);text-decorat
 
 <script>
 'use strict';
-const APP_VER = 16, R = 5;
+const APP_VER = 17, R = 5;
 const AWAY_MS = 30000;   // 경기 중 나간(끊긴) 학생을 기다리는 시간. 지나면 기권패
 const TRIAL_CODE = '0000';   // 체험용 수업 코드: 선생님 화면 없이 들어가 보기 ('' 로 바꾸면 체험 기능을 끔)
 const qs = new URLSearchParams(location.search);
@@ -627,7 +627,7 @@ function refreshHome() {
   $('#btnSolo').classList.toggle('hidden', !DEMO && (!ST.settings.solo || !ok));
   const P = ST.pt, pon = ptOn() && !DEMO && ST.bal != null;
   $('#homePts').classList.toggle('hidden', !pon);
-  if (pon) $('#homePts').innerHTML = `💰 내 포인트 <b>${ST.bal}</b>점<div class="note" style="margin-top:4px">대전(2:2·1:1) 대기실에서 걸 점수를 골라요(한 판 최대 ${P.max}점). 고른 점수 중 가장 작은 점수로, 진 쪽이 이긴 쪽에게 줘요. 같은 사람들끼리 ${P.streak}판 넘게 연속이면 포인트 없는 연습 경기 · 포인트가 ${P.refill}점 미만이면 충전 문제(+${P.earn}점)</div>`;
+  if (pon) $('#homePts').innerHTML = `💰 내 포인트 <b>${ST.bal}</b>점<div class="note" style="margin-top:4px">대전(2:2·1:1·컴퓨터전) 대기실에서 걸 점수를 골라요(한 판 최대 ${P.max}점). 고른 점수 중 가장 작은 점수로, 진 쪽이 이긴 쪽에게 줘요(컴퓨터전은 이기면 받고 지면 잃어요). 같은 사람들끼리 ${P.streak}판 넘게 연속이면 포인트 없는 연습 경기 · 포인트가 ${P.refill}점 미만이면 충전 문제(+${P.earn}점)</div>`;
   const canEarn = pon && P.earn > 0 && ST.bal < P.refill;
   $('#btnEarn').classList.toggle('hidden', !canEarn);
   $('#btnEarn').disabled = !ok || !!ST.earnWait || !!ST.earn;
@@ -704,10 +704,7 @@ function requiredSeats(E) { return SEATS.filter(s => !(E.cpuTeam && s[0] === E.c
 function ready(E) { return requiredSeats(E).every(s => E.seats[s] && E.seats[s].on); }
 function seatsOf(E, dev) { return SEATS.filter(s => E.seats[s] && E.seats[s].dev === dev); }
 function eStart(E) {
-  if (anyCpuSeat(E)) {   // 컴퓨터가 낀 판은 포인트 없는 연습 경기
-    E.cpuTeam = E.baseCpu || fullCpuTeam(E);
-    SEATS.forEach(s => { if (E.seats[s]) E.seats[s].bet = 0; });
-  } else E.cpuTeam = E.baseCpu || null;
+  E.cpuTeam = E.baseCpu || (anyCpuSeat(E) ? fullCpuTeam(E) : null);   // 한 조가 모두 컴퓨터면 컴퓨터 상대로
   Object.assign(E, { board: {}, log: [], phase: 'call', turn: E.first, secret: null, winner: null, line: null, ev: null, moves: 0, last: null, reported: false, away: [], forfeit: null, voided: null });
   startTurn(E);
   E.round++; E.gid = (E.code || 'L') + '-' + Date.now().toString(36) + '-' + E.round + '-' + DEV.slice(1, 5);
@@ -915,7 +912,7 @@ function update() {
 function reportResult(E) {
   if (DEMO || E.mode === 'demo') return;
   const players = Object.values(E.stats).map(p => ({ name: p.name, team: p.team, role: p.calls && (p.ok + p.bad) ? 'cp' : (p.calls ? 'c' : 'p'), calls: p.calls, ok: p.ok, bad: p.bad, bet: p.bet || 0 }));
-  sendT({ t: 'result', gid: E.gid, mode: E.mode, n: E.n, winner: E.winner, moves: E.moves, players, cpuTeam: E.cpuTeam, dir: E.line ? lineDir(E.line) : null, level: E.level, forfeit: E.forfeit || null });
+  sendT({ t: 'result', gid: E.gid, mode: E.mode, cpu: !!E.cpuTeam || anyCpuSeat(E), n: E.n, winner: E.winner, moves: E.moves, players, cpuTeam: E.cpuTeam, dir: E.line ? lineDir(E.line) : null, level: E.level, forfeit: E.forfeit || null });
 }
 
 /* 방: omok/{수업 코드}/rooms/{방 코드}/… — 방장 기기가 hub를 차지하고 게임 엔진을 돌림 */
@@ -975,7 +972,7 @@ function onMemberMsg(r, dev, m) {
   else if (m.t === 'leave') dropMember(r, dev, m.why === 'teacher' ? 'teacher' : 'leave');
 }
 const playingP = E => ['roll', 'call', 'place'].includes(E.phase);
-const VSM = m => m === 'online' || m === 'duo';
+const VSM = m => m === 'online' || m === 'duo' || m === 'cpu2';   // 나가면 30초 뒤 기권패가 되는 판 (포인트를 걸 수 있는 판)
 function markBack(r, dev, name) {
   const E = r.E, i = (E.away || []).findIndex(a => a.dev === dev);
   if (i < 0) return;
@@ -1216,7 +1213,8 @@ function render() {
   else { show('game'); renderGame(v, mine); }
 }
 /* 💰 서로 베팅: 대전(2:2·1:1)에서 각자 걸 점수를 고르면, 고른 점수 중 가장 작은 점수로 겨룸. 진 쪽이 이긴 쪽에게 (판정·지급은 선생님 화면) */
-const betOn = v => ptOn() && !DEMO && ST.bal != null && (ST.pt.max || 0) > 0 && (v.mode === 'online' || v.mode === 'duo');
+const betOn = v => ptOn() && !DEMO && ST.bal != null && (ST.pt.max || 0) > 0 && (v.mode === 'online' || v.mode === 'duo' || v.mode === 'cpu2');
+const vCpu = v => !!v.cpuTeam || SEATS.some(s => v.seats[s] && v.seats[s].cpu);
 const betCap = () => Math.max(0, Math.min(ST.pt ? ST.pt.max || 0 : 0, ST.bal == null ? 0 : ST.bal));
 const myBetCap = () => Math.max(0, Math.min(ST.myBet, betCap()));
 function setMyBet(n) { ST.myBet = Math.max(0, Math.min(betCap(), Math.round(n) || 0)); localStorage.cgBet = ST.myBet; act({ t: 'bet', v: ST.myBet }); if (room && room.kind === 'client' && room.view) render(); }
@@ -1229,12 +1227,13 @@ function renderBet(v, mine) {
     UI.betSent = { v: my, t: Date.now() }; setTimeout(() => act({ t: 'bet', v: my }), 0);
   }
   const need = SEATS.filter(s => !(v.cpuTeam && s[0] === v.cpuTeam) && !(v.duo && s[1] === 'p'));
-  const sat = need.map(s => v.seats[s]).filter(Boolean);
-  const stake = sat.length === need.length ? Math.min(...sat.map(p => betV(p.bet))) : null;
+  const sat = need.map(s => v.seats[s]).filter(Boolean), people = sat.filter(p => !p.cpu);   // 컴퓨터 자리는 판돈을 정하지 않음
+  const stake = sat.length === need.length && people.length ? Math.min(...people.map(p => betV(p.bet))) : null;
+  const withCpu = vCpu(v);
   box.innerHTML = `<div class="card betbox"><div class="bt">💰 이번 판에 걸 점수 <span class="sub" style="font-weight:400">(내 포인트 ${ST.bal} · 한 판 최대 ${ST.pt.max})</span></div>
     <div class="br"><button data-bet="-5">−</button><span class="bn">${my}</span><button data-bet="+5">＋</button></div>
     <div class="qk"><button data-bet="0">0</button><button data-bet="10">10</button><button data-bet="half">절반</button><button data-bet="max">최대 ${cap}</button></div>
-    <div class="bst">${v.duo ? '두 사람' : '네 사람'}이 고른 점수 중 <b>가장 작은 점수</b>로 겨뤄요. 진 ${v.duo ? '사람이 이긴 사람' : '조가 이긴 조'}에게 줘요.<br>${stake == null ? '모두 앉으면 걸리는 점수가 보여요.' : stake ? `→ 지금 걸리는 점수: <b style="font-size:22px;color:#8a6d00">${stake}점</b>` : '→ 누군가 0점을 골라서 <b>포인트 없는 연습 경기</b>예요.'}</div></div>`;
+    <div class="bst">${withCpu ? '🤖 컴퓨터와 하는 판이에요. 사람들이 고른 점수 중 <b>가장 작은 점수</b>로, 이기면 그만큼 받고 지면 그만큼 잃어요.' : `${v.duo ? '두 사람' : '네 사람'}이 고른 점수 중 <b>가장 작은 점수</b>로 겨뤄요. 진 ${v.duo ? '사람이 이긴 사람' : '조가 이긴 조'}에게 줘요.`}<br>${stake == null ? '모두 앉으면 걸리는 점수가 보여요.' : stake ? `→ 지금 걸리는 점수: <b style="font-size:22px;color:#8a6d00">${stake}점</b>` : '→ 누군가 0점을 골라서 <b>포인트 없는 연습 경기</b>예요.'}</div></div>`;
 }
 function renderLobby(v, mine) {
   const isHost = room.kind === 'host';
@@ -1264,7 +1263,7 @@ function renderLobby(v, mine) {
   $('#btnCpuFill').classList.toggle('hidden', !isHost || !empty);
   $('#btnCpuFill').textContent = `🤖 빈자리 ${empty}곳 컴퓨터로 채우기`;
   $('#btnCpuClear').classList.toggle('hidden', !hasCpu);
-  const cpuNote = SEATS.some(s => v.seats[s] && v.seats[s].cpu) ? ' (컴퓨터가 낀 판은 포인트 없는 연습 경기예요)' : '';
+  const cpuNote = '';
   $('#lbMsg').textContent = (isHost ? (rdy ? '모두 앉았어요! 경기를 시작하세요.' : ready(room.E) ? '두 조 모두 컴퓨터일 수는 없어요.' : '모든 자리가 차면 시작할 수 있어요. 사람이 모자라면 빈자리를 컴퓨터로 채워요.') : '방장이 경기를 시작하길 기다리는 중…') + cpuNote;
 }
 function seatName(v, s) {
